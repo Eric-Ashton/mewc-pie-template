@@ -15,7 +15,6 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 
 ### Open questions
 
-- **Automatic or Partial calculation (PREP-6, LOG-3).** Automatic is the decision so far, made on the belief that Excel always re-runs every Python cell. In Partial mode it does not: see [What Excel does](#what-excel-does).
 - **How much the detection should attempt.** The aim is to find every table and map. If that proves too hard, the fallback is to lower the aim, not to ask questions during the run.
 
 ## Overview
@@ -123,7 +122,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | PREP-3 | If the model file already exists, the setup asks before overwriting it. Yes backs it up first. No stops the run with nothing saved or changed. The author's case file is opened read-only and never saved | Must |
 | PREP-4 | The finished workbook contains no LAMBDA: no Lamb sheet, no defined name holding a LAMBDA, and no formula written by the setup that calls one | Must |
 | PREP-5 | Prep has one button, Setup, which runs the whole sequence once. It is the form-control button already on your PiE Prep sheet, over P1 to S3. It is the only button in the template outside the guess-and-check sheets | Must |
-| PREP-6 | The model file is saved with calculation set to automatic, so it opens that way the next time | Must |
+| PREP-6 | The model file is saved with calculation set to automatic, so it opens that way the next time. Decided Dec 15, 2026, knowing that Partial mode runs only the edited cell ([What Excel does](#what-excel-does)): automatic always shows the effect of an edit on every level | Must |
 | PREP-7 | The setup asks nothing except the overwrite question (PREP-3), and has no settings beyond the three inputs | Must |
 
 ### Case sheet
