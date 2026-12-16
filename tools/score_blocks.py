@@ -53,6 +53,8 @@ def content(sheet, cells):
 
 def found_blocks(book):
     for row in book["_blocks"].iter_rows(min_row=2, values_only=True):
+        if not any(row):
+            break                               # the colour legend starts below a blank row
         sheet, cells, kind, _, name, _, details = row[:7]
         if kind != "Level table":
             parts = re.match(r"\d+ blocks: (.*?)(?:; |$)", details or "")

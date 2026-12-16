@@ -3,6 +3,7 @@ Attribute VB_Name = "block_code"
 ' block_code  -  turns the blocks that find_blocks found into Python.
 '
 '   name_blocks         Gives every block to load a variable name.
+'   note_all_doubts     What to look at twice, once the colours are copied.
 '   write_setup_code    The yellow cell: what the whole case uses.
 '   inline_code         What a level cell loads first: the tables in its own text.
 '   write_blocks_sheet  The hidden _blocks sheet: what was found, and what is unsure.
@@ -16,15 +17,24 @@ Private Const CELL_LIMIT As Long = 7500         ' Excel stops at 8,192; this lea
 
 Private order() As Long         ' the blocks to show, in tab order
 Private order_count As Long
+Private used_names As String     ' |name|name|
 
 ' === What to load =============================================================
 
-Private Function is_loaded(ByRef x As Block) As Boolean
+Public Function is_loaded(ByRef x As Block) As Boolean
     is_loaded = x.kind <> "" And x.kind <> "Ignore" And x.kind <> "Example"
 End Function
 
-Private Function is_map(ByRef x As Block) As Boolean
+Public Function is_map(ByRef x As Block) As Boolean
     is_map = x.kind = "Map" Or x.kind = "Map collection"
+End Function
+
+Public Function shown_count() As Long
+    shown_count = order_count
+End Function
+
+Public Function shown_block(ByVal k As Long) As Long
+    shown_block = order(k)
 End Function
 
 ' A collection stands where its first member was found.
@@ -53,7 +63,7 @@ Private Sub put_in_order()
 End Sub
 
 ' The single tables or maps of a collection; a collection of collections is flattened.
-Private Sub list_parts(ByVal i As Long, ByRef parts() As Long, ByRef n As Long)
+Public Sub list_parts(ByVal i As Long, ByRef parts() As Long, ByRef n As Long)
     Dim k As Long
     If n = 0 Then ReDim parts(1 To block_count)
     If blocks(i).count = 0 Then
@@ -66,7 +76,7 @@ End Sub
 ' === Names ====================================================================
 
 Public Sub name_blocks()
-    Dim inputs As String, used As String, k As Long, j As Long, i As Long, on_sheet As Long, at As String
+    Dim inputs As String, k As Long, j As Long, i As Long, on_sheet As Long, at As String
     On Error GoTo ErrorHandler
     Call put_in_order
     For k = 1 To order_count                ' a worked example on the Case sheet
@@ -74,7 +84,7 @@ Public Sub name_blocks()
         If blocks(i).level <> 0 Then If InStr(LCase$(title_of(i, at)), "example") > 0 Then blocks(i).kind = "Example"
     Next k
     inputs = input_names()
-    used = inputs
+    used_names = inputs
     For k = 1 To order_count
         i = order(k)
         If is_loaded(blocks(i)) Then
@@ -84,8 +94,7 @@ Public Sub name_blocks()
                     If is_map(blocks(order(j))) = is_map(blocks(i)) Then on_sheet = on_sheet + 1
                 End If
             Next j
-            Call name_block(i, on_sheet = 1, inputs, used)
-            Call note_doubts(i)
+            Call name_block(i, on_sheet = 1, inputs)
         End If
     Next k
     Exit Sub
@@ -95,7 +104,7 @@ End Sub
 
 ' The first of these that makes a name: the block's own title, the sheet name, the
 ' first header. The only map on a sheet takes the sheet name first.
-Private Sub name_block(ByVal i As Long, ByVal only_one As Boolean, ByVal inputs As String, ByRef used As String)
+Private Sub name_block(ByVal i As Long, ByVal only_one As Boolean, ByVal inputs As String)
     Dim tries(1 To 5) As String, from(1 To 5) As String, k As Long, turn As Long, name As String, suffix As String
     Dim first As Long, parts() As Long, n As Long, sheet_name As String, title As String, at As String, base As String
     suffix = IIf(is_map(blocks(i)), "_map", "_table")
@@ -140,19 +149,26 @@ Private Sub name_block(ByVal i As Long, ByVal only_one As Boolean, ByVal inputs 
             If Len(name) > 0 Then
                 If name Like "*_in" Then name = with_suffix(Left$(name, Len(name) - 3), suffix)
                 If Len(name) < 3 Or InStr(inputs, "|" & name & "|") > 0 Then name = with_suffix(name, suffix)
-                If turn = 2 Or InStr(used, "|" & name & "|") = 0 Then Exit For
+                If turn = 2 Or InStr(used_names, "|" & name & "|") = 0 Then Exit For
             End If
         Next k
         If k <= 5 Then Exit For
     Next turn
     blocks(i).name_from = from(k)
+    blocks(i).name = new_name(name, "")
+End Sub
+
+' name with suffix, and with a number when that is taken.
+Public Function new_name(ByVal name As String, ByVal suffix As String) As String
+    Dim n As Long, base As String
+    If Len(suffix) > 0 Then name = with_suffix(name, suffix)
     base = name: n = 1
-    Do While InStr(used, "|" & name & "|") > 0
+    Do While InStr(used_names, "|" & name & "|") > 0
         n = n + 1: name = with_suffix(base, "_" & n)
     Loop
-    used = used & name & "|"
-    blocks(i).name = name
-End Sub
+    used_names = used_names & name & "|"
+    new_name = name
+End Function
 
 ' name and suffix in at most 15 characters: whole words go first, then letters.
 Private Function with_suffix(ByVal name As String, ByVal suffix As String) As String
@@ -203,13 +219,24 @@ End Function
 
 ' === What to look at twice ====================================================
 
+Public Sub note_all_doubts()
+    Dim k As Long
+    On Error GoTo ErrorHandler
+    For k = 1 To order_count
+        If is_loaded(blocks(order(k))) Then Call note_doubts(order(k))
+    Next k
+    Exit Sub
+ErrorHandler:
+    Call LogError(Err.Number, Err.Description, "note_all_doubts")
+End Sub
+
 Private Sub note_doubts(ByVal i As Long)
     Dim parts() As Long, n As Long, k As Long, doubt As String
     Call list_parts(i, parts, n)
     With blocks(parts(1))
         If is_map(blocks(i)) Then
-            If values_in(parts(1)) < 0.05 Then doubt = "the map is colours, which xl() does not read"
-        ElseIf .colour_key Then
+            doubt = blocks(i).note
+        ElseIf .colour_key And blocks(i).copied = 0 Then
             doubt = "the keys are colours, which xl() does not read"
         ElseIf .labels > 0 Then
             doubt = "the row labels stand apart from the numbers"
@@ -251,27 +278,27 @@ Private Function column_name(ByVal c As Long) As String
     Loop
 End Function
 
-Private Function address_of(ByVal r0 As Long, ByVal c0 As Long, ByVal r1 As Long, ByVal c1 As Long) As String
+Public Function address_of(ByVal r0 As Long, ByVal c0 As Long, ByVal r1 As Long, ByVal c1 As Long) As String
     address_of = column_name(c0) & r0 & ":" & column_name(c1) & r1
 End Function
 
 ' A range as xl() wants it, in double quotes. The case sheet needs no sheet name.
-Private Function xl_range(ByVal sheet As Long, ByVal address As String) As String
-    xl_range = """" & Replace(sheet_prefix(sheet), """", "\""") & address & """"
+Private Function xl_range(ByVal sheet As Long, ByVal address As String, Optional ByVal copied As Long = 0) As String
+    xl_range = """" & Replace(sheet_prefix(sheet, copied), """", "\""") & address & """"
 End Function
 
-Private Function sheet_prefix(ByVal sheet As Long) As String
+Private Function sheet_prefix(ByVal sheet As Long, ByVal copied As Long) As String
     Dim name As String, quoted As Boolean
     If grids(sheet).on_case Then Exit Function
-    name = grids(sheet).title
+    name = copy_of(sheet, copied)
     quoted = name Like "*[!A-Za-z0-9_]*" Or name Like "#*" Or name Like "[A-Za-z]#*" Or name Like "[A-Za-z][A-Za-z]#*" _
              Or name Like "[A-Za-z][A-Za-z][A-Za-z]#*" Or name Like "[RrCc]"
     sheet_prefix = IIf(quoted, "'" & Replace(name, "'", "''") & "'", name) & "!"
 End Function
 
-Private Function block_range(ByVal i As Long) As String
+Private Function block_range(ByVal i As Long, Optional ByVal copied As Long = 0) As String
     With blocks(i).area
-        block_range = xl_range(blocks(i).sheet, address_of(.r0, .c0, .r1, .c1))
+        block_range = xl_range(blocks(i).sheet, address_of(.r0, .c0, .r1, .c1), copied)
     End With
 End Function
 
@@ -287,29 +314,46 @@ End Function
 
 ' === Python ===================================================================
 
-' The lines that load one block, ending with a print that says what it is.
+' The lines for one block, ending with a print that says what it is.
 Private Function load_code(ByVal i As Long) As String
+    If is_map(blocks(i)) Then
+        load_code = map_code(i, blocks(i).name, IIf(blocks(i).copied = VALUES_COPY, VALUES_COPY, 0))
+    Else
+        load_code = table_code(i)
+    End If
+End Function
+
+' The same for the fills of a map that has values too.
+Private Function fill_code(ByVal i As Long) As String
+    If is_map(blocks(i)) And blocks(i).copied = FILLS_COPY Then fill_code = map_code(i, blocks(i).fill_name, FILLS_COPY)
+End Function
+
+Private Function map_code(ByVal i As Long, ByVal name As String, ByVal copied As Long) As String
+    If blocks(i).kind = "Map" Then
+        map_code = name & " = " & map_call(i, copied) & vbLf & _
+            "print(f""Map: " & name & " \nShape: {" & name & ".shape}\n"")" & vbLf
+    Else
+        map_code = name & " = {" & vbLf & part_lines(i, copied) & "}" & vbLf & _
+            "print(f""Maps: " & name & " \nKeys: {list(" & name & ")}\n"")" & vbLf
+    End If
+End Function
+
+Private Function table_code(ByVal i As Long) As String
     Dim name As String, code As String, read As String, c As Long, b As Box
     name = blocks(i).name: b = blocks(i).area
-    read = "xl(" & block_range(i) & IIf(blocks(i).headed, ", headers=True", "") & ")"
+    read = "xl(" & block_range(i, blocks(i).copied) & IIf(blocks(i).headed, ", headers=True", "") & ")"
     Select Case blocks(i).kind
-        Case "Map"
-            load_code = name & " = " & map_call(i) & vbLf & _
-                "print(f""Map: " & name & " \nShape: {" & name & ".shape}\n"")" & vbLf
-        Case "Map collection"
-            load_code = name & " = {" & vbLf & part_lines(i) & "}" & vbLf & _
-                "print(f""Maps: " & name & " \nKeys: {list(" & name & ")}\n"")" & vbLf
         Case "Table collection"
-            load_code = collection_code(i)
+            table_code = collection_code(i)
         Case "List"
             If blocks(i).sideways Then
                 code = "xl(" & xl_range(blocks(i).sheet, address_of(b.r1, b.c0, b.r1, b.c1)) & ").iloc[0]"
             Else
                 code = read & IIf(blocks(i).headed, ".iloc[:, 0]", "[0]")
             End If
-            load_code = name & " = " & code & vbLf & series_print(name)
+            table_code = name & " = " & code & vbLf & series_print(name)
         Case "Text"
-            load_code = name & " = xl(" & block_range(i) & ")[0].dropna()" & vbLf & series_print(name)
+            table_code = name & " = xl(" & block_range(i) & ")[0].dropna()" & vbLf & series_print(name)
         Case "Cross-tab"
             If blocks(i).labels > 0 Then
                 c = b.c0 + blocks(i).labels
@@ -319,17 +363,17 @@ Private Function load_code(ByVal i As Long) As String
                 If blocks(i).headed Then code = name & " = " & read Else code = name & " = " & Left$(read, Len(read) - 1) & ", headers=True)"
                 code = code & vbLf & name & " = " & name & ".set_index(" & name & ".columns[0])" & vbLf
             End If
-            load_code = code & "print(f""Dataframe: " & name & " \nHeaders: {" & name & ".columns.values}\nIndex: {" & name & ".index.values}\n"")" & vbLf
+            table_code = code & "print(f""Dataframe: " & name & " \nHeaders: {" & name & ".columns.values}\nIndex: {" & name & ".index.values}\n"")" & vbLf
         Case "Lookup"
-            load_code = name & " = " & read & vbLf
-            If blocks(i).colour_key Or cols_of(b) <> 2 Or grids(blocks(i).sheet).txt(b.r0, b.c0) = grids(blocks(i).sheet).txt(b.r0, b.c1) Then
-                load_code = load_code & frame_print(name)
+            table_code = name & " = " & read & vbLf
+            If (blocks(i).colour_key And blocks(i).copied = 0) Or cols_of(b) <> 2 Or grids(blocks(i).sheet).txt(b.r0, b.c0) = grids(blocks(i).sheet).txt(b.r0, b.c1) Then
+                table_code = table_code & frame_print(name)
             Else
-                load_code = load_code & name & " = " & name & ".set_index(" & name & ".columns[0]).iloc[:, 0]" & vbLf & series_print(name)
+                table_code = table_code & name & " = " & name & ".set_index(" & name & ".columns[0]).iloc[:, 0]" & vbLf & series_print(name)
             End If
         Case Else
             If blocks(i).sideways Then read = "xl(" & block_range(i) & ").T"
-            load_code = name & " = " & read & vbLf & frame_print(name)
+            table_code = name & " = " & read & vbLf & frame_print(name)
     End Select
 End Function
 
@@ -341,19 +385,20 @@ Private Function series_print(ByVal name As String) As String
     series_print = "print(f""Series: " & name & " \nName: {" & name & ".name}\n"")" & vbLf
 End Function
 
-Private Function map_call(ByVal i As Long) As String
-    map_call = "XMap(xl(" & block_range(i) & "), """ & column_name(blocks(i).area.c0) & blocks(i).area.r0 & """)"
+Private Function map_call(ByVal i As Long, ByVal copied As Long) As String
+    map_call = "XMap(xl(" & block_range(i, copied) & "), """ & column_name(blocks(i).area.c0) & blocks(i).area.r0 & """)"
 End Function
 
 ' One dict line per table or map of a collection.
-Private Function part_lines(ByVal i As Long) As String
+Private Function part_lines(ByVal i As Long, Optional ByVal copied As Long = 0) As String
     Dim parts() As Long, n As Long, k As Long, keys() As String, read As String
     Call list_parts(i, parts, n)
+    Call put_in_reading_order(parts, n)
     Call part_keys(parts, n, keys)
     For k = 1 To n
         With blocks(parts(k))
             If is_map(blocks(i)) Then
-                read = map_call(parts(k))
+                read = map_call(parts(k), copied)
             ElseIf .kind = "List" Or .kind = "Text" Then
                 read = "xl(" & block_range(parts(k)) & IIf(.headed, ", headers=True).iloc[:, 0]", ")[0]")
             Else
@@ -364,19 +409,37 @@ Private Function part_lines(ByVal i As Long) As String
     Next k
 End Function
 
-' Sheet names when each sheet has one, otherwise the titles above, otherwise numbers.
+' Sheet by sheet, then left to right and down.
+Private Sub put_in_reading_order(ByRef parts() As Long, ByVal n As Long)
+    Dim k As Long, j As Long, hold As Long, a As Box, b As Box
+    For k = 2 To n
+        hold = parts(k): a = blocks(hold).area
+        For j = k - 1 To 1 Step -1
+            b = blocks(parts(j)).area
+            If blocks(parts(j)).sheet <> blocks(hold).sheet Then Exit For
+            If b.r0 < a.r0 Or (b.r0 = a.r0 And b.c0 <= a.c0) Then Exit For
+            parts(j + 1) = parts(j)
+        Next j
+        parts(j + 1) = hold
+    Next k
+End Sub
+
+' Sheet names when each sheet has one, otherwise the titles above, otherwise the label in
+' the first cell of each coloured map, otherwise numbers.
 Private Sub part_keys(ByRef parts() As Long, ByVal n As Long, ByRef keys() As String)
     Dim turn As Long, k As Long, j As Long, at As String, ok As Boolean, sheets As Boolean
     ReDim keys(1 To n)
     For k = 2 To n
         If blocks(parts(k)).sheet <> blocks(parts(1)).sheet Then sheets = True
     Next k
-    For turn = 1 To 3
+    For turn = 1 To 4
         ok = True
         For k = 1 To n
             keys(k) = IIf(sheets, grids(blocks(parts(k)).sheet).title, "")
             If turn = 2 Then keys(k) = Trim$(keys(k) & " " & title_of(parts(k), at))
             If turn = 3 Then
+                keys(k) = Trim$(keys(k) & " " & label_of(parts(k)))
+            ElseIf turn = 4 Then
                 at = IIf(sheets, keys(k) & " ", "")
                 keys(k) = at & k
             End If
@@ -389,6 +452,13 @@ Private Sub part_keys(ByRef parts() As Long, ByVal n As Long, ByRef keys() As St
         If ok Then Exit Sub
     Next turn
 End Sub
+
+Private Function label_of(ByVal i As Long) As String
+    With blocks(i)
+        If .kind <> "Map" Or .area.r0 = .area.r1 Then Exit Function
+        If values_in(i) < 0.05 Then label_of = grids(.sheet).txt(.area.r0, .area.c0)
+    End With
+End Function
 
 Private Function collection_code(ByVal i As Long) As String
     Dim parts() As Long, n As Long, outer As String, inner As String, name As String, series As Boolean, c As Long, text As String
@@ -420,21 +490,26 @@ End Function
 ' What is too long for one cell goes on in the next cell to the right. Python cells run
 ' left to right and then down, so it is ready before Level 1.
 Public Sub write_setup_code(ByVal target As Range)
-    Dim k As Long, i As Long, code As String, more As String, cell As Range, n As Long
+    Dim k As Long, i As Long, turn As Long, code As String, more As String, cell As Range, n As Long
     Set cell = target
     code = "#Setup Data" & vbLf
     For k = 1 To order_count
         i = order(k)
         If is_loaded(blocks(i)) And blocks(i).level <= 0 Then
-            more = vbLf & load_code(i)
-            If Len(Replace(code & more, """", """""")) > CELL_LIMIT And n > 0 Then
-                Call write_yellow_cell(cell, code)
-                Set cell = cell.Offset(0, 1)
-                code = "#Setup Data, continued" & vbLf
-            End If
-            code = code & more
-            n = n + 1
-            blocks(i).loaded_in = cell.Worksheet.name & "!" & cell.Address(False, False)
+            For turn = 1 To 2                       ' the block, and then the fills of a map
+                If turn = 1 Then more = load_code(i) Else more = fill_code(i)
+                If Len(more) > 0 Then
+                    more = vbLf & more
+                    If Len(Replace(code & more, """", """""")) > CELL_LIMIT And n > 0 Then
+                        Call write_yellow_cell(cell, code)
+                        Set cell = cell.Offset(0, 1)
+                        code = "#Setup Data, continued" & vbLf
+                    End If
+                    code = code & more
+                    n = n + 1
+                    If turn = 1 Then blocks(i).loaded_in = cell.Worksheet.name & "!" & cell.Address(False, False)
+                End If
+            Next turn
         End If
     Next k
     If n = 0 Then code = code & vbLf & "print(""No tables or maps found"")"
@@ -451,6 +526,7 @@ Public Function inline_code(ByVal level As Long) As String
     For k = 1 To order_count
         If blocks(order(k)).level = level And is_loaded(blocks(order(k))) Then
             inline_code = inline_code & load_code(order(k)) & vbLf
+            If Len(fill_code(order(k))) > 0 Then inline_code = inline_code & fill_code(order(k)) & vbLf
             blocks(order(k)).loaded_in = case_worksheet.name & "!" & level_cell(level)
         End If
     Next k
@@ -484,6 +560,7 @@ Public Sub write_blocks_sheet()
     Next k
     ws.Range("A:I").NumberFormat = "@"              ' a sheet named 1 stays a name
     ws.Range("A1").Resize(UBound(rows, 1) + 1, 9).value = rows
+    Call write_legend(ws, UBound(rows, 1) + 3)
     ws.Range("A1:I1").Font.Bold = True
     ws.Range("A1:I1").Interior.Color = RGB(217, 217, 217)
     widths = Array(16, 12, 16, 17, 16, 14, 86, 20, 12)
@@ -492,6 +569,22 @@ Public Sub write_blocks_sheet()
     Exit Sub
 ErrorHandler:
     Call LogError(Err.Number, Err.Description, "write_blocks_sheet")
+End Sub
+
+' What was written for each fill, under the blocks
+Private Sub write_legend(ByVal ws As Worksheet, ByVal top As Long)
+    Dim lines As Collection, rows() As Variant, k As Long, j As Long
+    Set lines = legend_rows()
+    If lines.count = 0 Then Exit Sub
+    ReDim rows(1 To lines.count, 1 To 4)
+    For k = 1 To lines.count
+        For j = 0 To 3: rows(k, j + 1) = lines(k)(j): Next j
+    Next k
+    ws.Cells(top, 1).value = "Colour legend"
+    ws.Cells(top + 1, 1).Resize(1, 4).value = Array("Map", "Fill", "Written in the copy", "Cells")
+    ws.Cells(top, 1).Resize(2, 4).Font.Bold = True
+    ws.Cells(top + 2, 4).Resize(lines.count, 1).NumberFormat = "General"
+    ws.Cells(top + 2, 1).Resize(lines.count, 4).value = rows
 End Sub
 
 Private Sub put_row(ByRef rows() As Variant, ByVal n As Long, ParamArray items() As Variant)
@@ -521,6 +614,9 @@ Private Function details(ByVal i As Long) As String
             text = IIf(.headed, "header row " & .area.r0, "no header row") & ", " & text
             If .labels > 0 Then text = text & ", row labels in " & address_of(.area.r0 + 1, .area.c0, .area.r1, .area.c0)
         End If
+        If Len(.fill_name) > 0 Then text = text & "; its fills are loaded as " & .fill_name
+        If .copied > 0 Then text = text & "; from the " & IIf(.copied = VALUES_COPY, "values", "fills") & " copy of the sheet"
+        If Len(.colours) > 0 Then text = text & "; " & .colours
         If Len(.note) > 0 Then text = text & "; " & .note
         If Len(.unsure) > 0 And .unsure <> .note Then text = text & "; " & .unsure
     End With
