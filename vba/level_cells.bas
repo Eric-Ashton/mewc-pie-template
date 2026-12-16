@@ -41,7 +41,7 @@ Private Const NOT_NAMES As String = "|and|as|assert|async|await|break|class|cont
     "format|hash|help|hex|id|input|int|iter|len|list|map|max|min|next|object|oct|open|ord|pow|print|range|repr|" & _
     "reversed|round|set|slice|sorted|str|sum|super|tuple|type|vars|zip|np|pd|plt|sns|sm|excel|" & _
     "xad|xcosts|xmap|xrng|xl|xalt|xarrows|xbudget|xhex|xknight|xseen|xwords|xapprox|xarrow|xblank|xchars|xcol|xdir|" & _
-    "xdist|xflat|xgrid|xhit|xmoves|xnums|xpath|xroman|xround|xrun|xtour|x4|x8|xbegan|xdepth|"
+    "xdist|xflat|xgrid|xhit|xmoves|xnums|xpath|xroman|xround|xrun|xtour|x4|x8|xbegan|xdepth|xdebug|xprints|xstop|"
 Private Const SMALL_WORDS As String = "|the|a|an|of|in|on|at|by|for|from|to|per|with|and|or|is|are|"
 
 ' === Where everything is ======================================================

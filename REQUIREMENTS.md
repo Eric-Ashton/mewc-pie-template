@@ -11,7 +11,8 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | Setup steps that follow fixed rules: import, row labels, level cells, bonus block, AG, Hints | Done: `vba/setup_workbook_subs.bas` and `vba/level_cells.bas`. Run on all 77 practice cases ([results](#acceptance)) |
 | [Detection rules](#detection-rules): finding, typing, naming and loading every table and map | Done: `vba/find_blocks.bas` and `vba/block_code.bas`. On the 270 classified tables and maps, 259 load usable ([what it gets wrong](docs/detection-misses.md)) |
 | [Colours](#colours): reading colour keys, and copies of maps whose meaning is in the fills | Done: `vba/colour_maps.bas`. 71 of the 85 maps and sets of maps in the practice cases have a copy, 25 of them with words from a colour key |
-| DebugPython, guess-and-check, level data table | Next |
+| [DebugPython](#debug-copies), on Ctrl+Shift+Q | Done: `vba/debug_python.bas` and `kit/10_debug.py`. Not yet run by Python in Excel itself, which is blocked on the test computer |
+| Guess-and-check, level data table | Next |
 
 ## Overview
 
@@ -108,6 +109,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | KIT-4 | `xround` rounds to 15 significant digits first, then to the places asked for with halves away from zero, so it agrees with Excel where Python's floats do not. Text, blanks, TRUE and FALSE pass through unchanged | Must |
 | KIT-5 | Every public name in the kit starts with x or X, so a solve can use ordinary names freely. A solve that names a variable `time` must not break `@xrun` | Must |
 | KIT-6 | A change to the kit passes its tests and gives the same answers on the solved practice files (`tools/replay_solves.py`) | Must |
+| KIT-7 | A debug copy never changes an answer. `xdebug` lets it work on copies of every variable and puts the originals back when it is done. It also stops the copy after 500 prints (`XPRINTS`) and shortens a value of 2,000 characters or more | Must |
 
 ### Prep and files
 
@@ -214,7 +216,7 @@ These are listed so the template is complete. They are built separately from the
 
 | ID | Requirement | Priority |
 |---|---|---|
-| MAC-1 | DebugPython, as specified in Plans for PiE Template: a VBA sub on Ctrl+Shift+Q. With a Python cell selected, it writes a debug copy of that cell's code into the cell above it, or into the first empty cell going straight up. The copy puts the whole code inside a traceback `try` block, so an error anywhere in the cell is reported, not only one inside the level function. Inside the level function it adds a `print` after each assignment and before each `return`, showing the line and the values in it. The line holding the list comprehension is commented out, so the prints cover one game; uncommenting it gives every game. The `gamesN` and `picksN` lines stay as they are | Must |
+| MAC-1 | DebugPython is a VBA sub on Ctrl+Shift+Q. With a Python cell selected, or one of its answers, it writes a debug copy of the code into the first empty cell going straight up. Pressed again after an edit, it replaces that copy. The whole code stands in a traceback `try` block, so an error anywhere in the cell is reported. Inside the level function it prints each assignment and each `return`: the line itself, then the line with its values. The line that plays all the games is commented out, so the prints cover the example. The rules are under [Debug copies](#debug-copies) | Must |
 | MAC-2 | Ctrl+Shift+Q is the only keyboard shortcut in the template. The four EFL shortcuts are removed. Their subs may stay in the workbook as backup | Must |
 | MAC-3 | Guess-and-check keeps its two entry points, `create_gc_sheet` and `create_gc_sheet_alt`, and its feedback buttons. It is started from the Case sheet with one cell selected inside a level's table, and it builds its sheet for that level. It does not need a level tab | Must |
 | MAC-4 | The level data table works as in the current template: `create_MEWC_level_table` builds its what-if sheet from a level's input range selected on the Case sheet | Must |
@@ -227,7 +229,7 @@ What happens to each module of the EFL template.
 | Module | In the PiE template |
 |---|---|
 | `button_subs` | Deleted. Setup is the only button outside the guess-and-check sheets |
-| `formula_shortcuts` | Replaced. It binds one shortcut, Ctrl+Shift+Q for DebugPython. The four EFL shortcuts are removed, and their subs can stay as backup |
+| `formula_shortcuts` | Replaced by `debug_python`. The shortcut Ctrl+Shift+Q is stored with the macro itself, so every copy of the workbook has it. The four EFL shortcuts are removed |
 | `gc_buttons` | Kept |
 | `guess_and_check` | Kept, and revised to start from the level selected on the Case sheet (MAC-3) |
 | `maze_solver_color` | Kept as backup |
@@ -333,6 +335,24 @@ In `vba/block_code.bas`. Every group of lines ends in a `print`, the groups are 
 
 A block without a header row is read without `headers=True`. The members of a collection stand in reading order. Their keys are the sheet names, or the titles above the blocks when they share a sheet, or the labels in the first cell of each fill map, or numbers. When nothing was found the cell prints "No tables or maps found". The level cells follow LVL-2 to LVL-9.
 
+## Debug copies
+
+In `vba/debug_python.bas`, with `xdebug` from the kit. The copy starts with a line such as `#Debug copy of E240`, which is how the macro finds it again. To get rid of a copy, clear its cell.
+
+| Line in the level function | What is added |
+|---|---|
+| `night = (hour - 16) % 24` | After it: the line, then `2 = (18 - 16) % 24` |
+| `return base * (1+extra)` | Before it: the line, then `30.1 * 1.05`. In a return, a bracket without brackets inside is shown as its value |
+| `total += pay[i]`, `n = n + 1` | Before it: the line, then `total = 4 + 2`. After it: `total = 6`. The old value is gone once the line has run |
+| `last = stack.pop()`, and a line that both calls something and looks something up | The same, because the call can change what the line looks at |
+| `if hit: return 0`, `a = 1; b = 2` | It is split over more lines, so that each print runs only when its statement does |
+| `v = cost[town] if town else 0`, `and`, `or`, comprehensions | Only plain names are shown as values. `cost[town]` may be skipped by the line, so it is not looked up again |
+
+- **Which functions.** The functions named `l1`, `l2` and so on. A cell without one gets the prints in all its functions.
+- **Commented out.** The line that plays all the games, such as `picks5 = [xround(l5(x)) for x in games5]`, and later lines that use its result. `games5` stays. A line that prepares something for the level stays too. Remove the `# ` to see every game.
+- **Never called twice.** A print shows the arguments of a call and not its result, so it cannot use up an iterator or move a piece.
+- **Long code.** When the copy would not fit in a cell, it prints only the results and says so on its first line. In the solved practice files this happened only to the kit's own cells.
+
 ## Where the best guess can be wrong
 
 The practice templates were not built by rules alone, and the VBA will not match them by rules alone. Three parts had human or AI judgement in them: the block types came from Case Data Types v03, where 265 of the 955 rows were viewed or corrected by hand; the argument names of each level were chosen case by case; and three cases needed a one-off fix (level ranges in Origami and Lake Constance, input columns in Lost Instructions).
@@ -370,6 +390,7 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-12 | Reopening the saved model file | Calculation is automatic | **Passed** |
 | T-13 | The five sample cases | The VBA's output has the same Python cells, names and added sheets as the hand-built ready-to-solve files | Level and bonus cells, AG, Hints and tab order match. 3 of 35 levels have other argument names. The setup cells load the same tables from the same ranges; 3 of their 14 names differ. The added sheets have the same names, places and contents |
 | T-14 | Current Score on all 77 cases, with every answer correct | The score equals the case's maximum, with no bonus counted twice | **Passed** on the 75 cases that have a score formula |
+| T-15 | Debug copies of all 2,150 Python cells in 124 solved practice workbooks | Every copy that fits is valid Python, no added print fails, and no answer changes | **Passed** outside Excel, with a stand-in for `xl()`. 1,522 solve cells give the same answer after their debug copy has run, and also with the prints in place. Another 11 cannot run outside Excel, with or without a copy. 16 copies reach the limit of 500 prints. The example in Plans for PiE Template comes out the same, except for the marker line, the three lines for `xdebug`, and two spaces at the ends of lines. The macro was pressed twice on three levels of four cases in Excel |
 
 `tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
 

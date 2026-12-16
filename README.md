@@ -2,7 +2,7 @@
 
 Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) cases with Python in Excel. It is the successor to my formula library, [mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas).
 
-**Work in progress.** The Python kit works, and the Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. There is no finished template to download yet.
+**Work in progress.** The Python kit works, and the Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. There is no finished template to download yet.
 
 | Path | What |
 |---|---|
@@ -13,10 +13,12 @@ Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) ca
 | `vba/find_blocks.bas` | Finds the tables and maps on every sheet |
 | `vba/block_code.bas` | Names them and writes the Python that loads them |
 | `vba/colour_maps.bas` | Writes the meaning of the colours on a map in a copy of its sheet, because Python in Excel cannot read fills |
+| `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step and any error |
 | `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from |
 | `tools/run_setup.ps1`, `tools/compare_setup.py` | Run Setup on a set of practice cases and compare the result with finished templates |
 | `tools/score_blocks.py` | Scores the tables and maps Setup finds against a hand-classified list |
 | `tools/kit_check.py` | Checks that every kit file compiles and fits in a cell |
+| `tools/vba_check.py` | Finds reserved and undeclared names in the VBA without opening Excel |
 | `tools/replay_solves.py` | Runs solved workbooks with the old and new kit and compares the answers |
 | `tests/` | Tests for the kit |
 | `REQUIREMENTS.md` | What the template should do, what is decided and what is open |
@@ -33,6 +35,7 @@ Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) ca
 | `07_text` | `xchars`, `xnums`, `xroman`, `xapprox` |
 | `08_run` | `@xrun`: a game that fails or hangs answers "ERR" and the other games still run |
 | `09_extras` | `xflat`, `xmoves`, `xgrid`, `xtour` |
+| `10_debug` | `xdebug`: limits what a debug copy prints, and puts your variables back after it |
 
 ## Changing the kit
 

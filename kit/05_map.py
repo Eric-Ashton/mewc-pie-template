@@ -15,7 +15,7 @@ class XMap:
     rng = property(lambda self: XRng(self.top, self.left, self.top + self.a.shape[0] - 1, self.left + self.a.shape[1] - 1))
     df = property(lambda self: pd.DataFrame(self.a.tolist(), range(self.top, self.top + self.a.shape[0]), [xcol(self.left + i) for i in range(self.a.shape[1])]))
     def __getattr__(self, name):
-        if name == "a":
+        if name == "a" or name[:2] == "__":     # so copy.deepcopy gives an XMap
             raise AttributeError(name)
         return getattr(self.a, name)
     def __repr__(self):

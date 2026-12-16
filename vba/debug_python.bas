@@ -1,0 +1,732 @@
+Attribute VB_Name = "debug_python"
+'==============================================================================
+' debug_python  -  Ctrl+Shift+Q on a Python cell writes a debug copy of it above.
+'
+'   DebugPython   The macro. The copy goes in the first empty cell straight up, or
+'                 replaces the debug copy it meets on the way.
+'   debug_code    The copy as text: the code in a try block that prints the traceback,
+'                 with a print after each assignment and before each return.
+'
+' The prints go inside the level functions (l1, l2, ...). A cell without one gets them
+' in all its functions. The line that plays all the games is commented out.
+' The rules are in REQUIREMENTS.md, "Debug copies".
+'
+' The kit's xdebug gives the copy a print that stops after 500 lines, and puts every
+' variable back when the copy is done.
+'
+' An added print must never fail or change an answer. So a part of a line is only
+' evaluated again when the line itself always evaluates it, and a call never is.
+'
+' The shortcut is the VB_Invoke_Func line under "Public Sub DebugPython". The VBA
+' editor hides that line and keeps it. A capital Q means Ctrl+Shift+Q.
+'==============================================================================
+Option Explicit
+
+Private Const COPY_MARK As String = "#Debug copy of "
+Private Const STEP_IN As String = "    "
+
+Private Enum TokenKind
+    IS_NAME = 1
+    IS_NUMBER
+    IS_TEXT
+    IS_SIGN
+    IS_COMMENT
+    IS_LINE_END
+End Enum
+
+Private Type Token
+    kind As TokenKind
+    txt As String
+    first As Long           ' position in source
+    last As Long
+    depth As Long           ' open brackets around it; a bracket has the depth outside it
+End Type
+
+Private Const KEYWORDS As String = " and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield True False None "
+Private Const BLOCK_WORDS As String = " if elif else for while with try except finally def class async "
+Private Const MODULES As String = " np pd math re itertools functools collections heapq random datetime string statistics fractions operator bisect sys time copy json "
+Private Const BUILT_IN As String = " abs all any bool chr dict divmod enumerate filter float frozenset hash hex int isinstance iter len list map max min next object ord pow print range repr reversed round set sorted str sum tuple type zip Exception ValueError "
+Private Const SAFE_CALLS As String = " abs bool chr float int len max min ord pow round str xround xcol "
+Private Const TAKING_CALLS As String = " next pop popitem popleft heappop heappushpop heapreplace "
+
+Private source As String
+Private tokens() As Token
+Private token_count As Long
+Private result As String
+Private only_results As Boolean         ' the short form, for code that gets too long
+Private own_functions As String         ' names of the functions in the cell
+Private bound_names As String           ' names that exist only inside a comprehension or lambda
+Private shown_parts As Long             ' what the last call of with_values put in curly brackets
+Private shown_lookups As Long
+
+Public Sub DebugPython()
+Attribute DebugPython.VB_Description = "Writes a debug copy of the selected Python cell above it"
+Attribute DebugPython.VB_ProcData.VB_Invoke_Func = "Q\n14"
+    Dim home As Range, place As Range, code As String, told As String
+
+    On Error GoTo failed
+    If TypeName(Selection) <> "Range" Then Exit Sub
+    Set home = ActiveCell
+    If Len(read_python_cell(home)) = 0 Then
+        If home.HasSpill Then Set home = home.SpillParent      ' one of its answers is selected
+    End If
+    code = read_python_cell(home)
+    If Len(code) = 0 Then
+        told = "Select a cell with Python first."
+    ElseIf Left$(code, Len(COPY_MARK)) = COPY_MARK Then
+        told = "This is a debug copy. Select the cell with your own code."
+    Else
+        Set place = place_above(home)
+        If place Is Nothing Then
+            told = "There is no empty cell above " & home.Address(False, False) & "."
+        Else
+            If place.NumberFormat = "@" Then place.NumberFormat = "General"
+            write_python_cell place, debug_code(code, home.Address(False, False))
+        End If
+    End If
+    If Len(told) > 0 Then MsgBox told, vbInformation, "DebugPython"
+    Exit Sub
+failed:
+    MsgBox "No debug copy was made. " & Err.Description, vbExclamation, "DebugPython"
+End Sub
+
+Private Function place_above(ByVal home As Range) As Range
+    Dim r As Long, cell As Range
+    For r = home.Row - 1 To 1 Step -1
+        Set cell = home.Worksheet.Cells(r, home.Column)
+        If Left$(read_python_cell(cell), Len(COPY_MARK)) = COPY_MARK Then
+            Set place_above = cell
+            Exit Function
+        End If
+        If Len(cell.Formula2) = 0 And Not cell.MergeCells Then
+            If Not cell.HasSpill Then
+                Set place_above = cell
+                Exit Function
+            End If
+        End If
+    Next r
+End Function
+
+Public Function debug_code(ByVal code As String, Optional ByVal home As String = "") As String
+    Dim made As String
+    made = build_copy(code, home, False)
+    If Len(made) + Len(made) - Len(Replace(made, """", "")) > PY_FORMULA_LIMIT - 20 Then
+        made = build_copy(code, home, True)
+    End If
+    debug_code = made
+End Function
+
+Private Function build_copy(ByVal code As String, ByVal home As String, ByVal short_form As Boolean) As String
+    Dim t As Long, line_end As Long, indent As String, inside As Boolean, inside_width As Long
+    Dim level_only As Boolean, dropped As String, text As String
+
+    source = Replace(code, vbCrLf, vbLf)
+    Do While Right$(source, 1) = vbLf
+        source = Left$(source, Len(source) - 1)
+    Loop
+    only_results = short_form
+    read_tokens
+    level_only = find_functions()
+
+    result = COPY_MARK & home & IIf(short_form, " (only results, the full copy is too long)", "") & vbLf & _
+             "import traceback" & vbLf & vbLf & "print = xdebug(globals())" & vbLf & "try:" & vbLf
+    t = 1
+    Do While t <= token_count
+        line_end = t
+        Do While tokens(line_end).kind <> IS_LINE_END
+            line_end = line_end + 1
+        Loop
+        If line_end = t Then
+            result = result & vbLf
+        Else
+            indent = indent_of(tokens(t).first)
+            If inside And tokens(t).kind <> IS_COMMENT And Len(indent) <= inside_width Then inside = False
+            If Not inside And tokens(t).txt = "def" Then
+                If Not level_only Or is_level_name(tokens(t + 1).txt) Then
+                    inside = True
+                    inside_width = Len(indent)
+                End If
+            End If
+            If inside And tokens(t).kind <> IS_COMMENT Then
+                write_statements t, line_end - 1, indent
+            ElseIf Len(indent) = 0 And plays_all_games(t, line_end - 1, level_only, dropped) Then
+                text = source_text(tokens(t).first, tokens(line_end).first - 1, "")
+                result = result & STEP_IN & "# " & Replace(text, vbLf, vbLf & STEP_IN & "# ") & vbLf
+            Else
+                result = result & STEP_IN & indent & source_text(tokens(t).first, tokens(line_end).first - 1, STEP_IN) & vbLf
+            End If
+        End If
+        t = line_end + 1
+    Loop
+    If Not has_statement() Then result = result & STEP_IN & "pass" & vbLf
+    build_copy = result & vbLf & "except Exception:" & vbLf & _
+                 STEP_IN & "err_msg = traceback.format_exc()" & vbLf & STEP_IN & "print(err_msg)" & vbLf & "finally:" & vbLf & STEP_IN & "print.restore()"
+End Function
+
+'------------------------------------------------------------------------------
+' Reading the code
+'------------------------------------------------------------------------------
+Private Sub read_tokens()
+    Dim p As Long, e As Long, n As Long, c As String, depth As Long
+
+    n = Len(source)
+    token_count = 0
+    ReDim tokens(1 To n + 2)
+    p = 1
+    Do While p <= n
+        c = Mid$(source, p, 1)
+        e = p
+        If c = vbLf Then
+            If depth = 0 Then add_token IS_LINE_END, p, p, 0
+        ElseIf c = "\" And Mid$(source, p + 1, 1) = vbLf Then
+            e = p + 1
+        ElseIf c = " " Or c = vbTab Or c = vbCr Or c = ChrW$(160) Then
+        ElseIf c = "#" Then
+            e = InStr(p, source, vbLf) - 1
+            If e < p Then e = n
+            add_token IS_COMMENT, p, e, depth
+        ElseIf text_start(p) > 0 Then
+            e = text_end(text_start(p), is_format_text(p))
+            add_token IS_TEXT, p, e, depth
+        ElseIf c Like "#" Or (c = "." And Mid$(source, p + 1, 1) Like "#") Then
+            Do While e < n
+                If Mid$(source, e + 1, 1) Like "[0-9A-Za-z_.]" Then
+                    e = e + 1
+                ElseIf Mid$(source, e + 1, 1) Like "[+-]" And Mid$(source, e, 1) Like "[eE]" _
+                       And Not LCase$(Mid$(source, p, 2)) = "0x" Then
+                    e = e + 1
+                Else
+                    Exit Do
+                End If
+            Loop
+            add_token IS_NUMBER, p, e, depth
+        ElseIf is_name_letter(c) Then
+            Do While e < n
+                If Not is_name_letter(Mid$(source, e + 1, 1)) Then Exit Do
+                e = e + 1
+            Loop
+            add_token IS_NAME, p, e, depth
+        Else
+            e = p + sign_length(p) - 1
+            If InStr(")]}", c) > 0 And depth > 0 Then depth = depth - 1
+            add_token IS_SIGN, p, e, depth
+            If InStr("([{", c) > 0 Then depth = depth + 1
+        End If
+        p = e + 1
+    Loop
+    add_token IS_LINE_END, n + 1, n + 1, 0
+End Sub
+
+Private Sub add_token(ByVal kind As TokenKind, ByVal first As Long, ByVal last As Long, ByVal depth As Long)
+    token_count = token_count + 1
+    With tokens(token_count)
+        .kind = kind
+        .first = first
+        .last = last
+        .depth = depth
+        .txt = Mid$(source, first, last - first + 1)
+    End With
+End Sub
+
+Private Function is_name_letter(ByVal c As String) As Boolean
+    is_name_letter = c Like "[0-9A-Za-z_]" Or AscW(c) > 160 Or AscW(c) < 0
+End Function
+
+Private Function sign_length(ByVal p As Long) As Long
+    Select Case Mid$(source, p, 3)
+        Case "**=", "//=", ">>=", "<<=", "...": sign_length = 3: Exit Function
+    End Select
+    Select Case Mid$(source, p, 2)
+        Case "==", "!=", "<=", ">=", "->", ":=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "@=", "**", "//", "<<", ">>"
+            sign_length = 2
+        Case Else
+            sign_length = 1
+    End Select
+End Function
+
+' Where the opening quote is, when a text starts at p: "..", r"..", f'..', rb"..". 0 when none does.
+Private Function text_start(ByVal p As Long) As Long
+    Dim i As Long, c As String
+    For i = p To p + 2
+        c = Mid$(source, i, 1)
+        If c = """" Or c = "'" Then
+            text_start = i
+            Exit Function
+        End If
+        If Len(c) = 0 Then Exit Function
+        If InStr("rbfuRBFU", c) = 0 Then Exit Function
+    Next i
+End Function
+
+Private Function is_format_text(ByVal p As Long) As Boolean
+    is_format_text = InStr(LCase$(Mid$(source, p, text_start(p) - p)), "f") > 0
+End Function
+
+' The closing quote of the text that opens at p. In an f-string the curly brackets can
+' hold texts of their own, with the same quotes.
+Private Function text_end(ByVal p As Long, ByVal formatted As Boolean) As Long
+    Dim quote As String, i As Long, n As Long, c As String, curly As Long
+    n = Len(source)
+    quote = Mid$(source, p, 1)
+    If Mid$(source, p, 3) = String$(3, quote) Then quote = String$(3, quote)
+    i = p + Len(quote)
+    Do While i <= n
+        c = Mid$(source, i, 1)
+        If curly > 0 Then
+            If c = """" Or c = "'" Then
+                i = text_end(i, False)
+            ElseIf c = "{" Then
+                curly = curly + 1
+            ElseIf c = "}" Then
+                curly = curly - 1
+            End If
+        ElseIf c = "\" Then
+            i = i + 1
+        ElseIf Mid$(source, i, Len(quote)) = quote Then
+            text_end = i + Len(quote) - 1
+            Exit Function
+        ElseIf c = vbLf And Len(quote) = 1 Then
+            text_end = i - 1                            ' a quote that is never closed
+            Exit Function
+        ElseIf formatted And c = "{" Then
+            If Mid$(source, i + 1, 1) = "{" Then i = i + 1 Else curly = 1
+        End If
+        i = i + 1
+    Loop
+    text_end = n
+End Function
+
+' Lists the cell's own functions. True when one of them is a level function.
+Private Function find_functions() As Boolean
+    Dim t As Long
+    own_functions = " "
+    For t = 1 To token_count - 1
+        If tokens(t).txt = "def" And tokens(t + 1).kind = IS_NAME Then
+            own_functions = own_functions & tokens(t + 1).txt & " "
+            If is_level_name(tokens(t + 1).txt) Then find_functions = True
+        End If
+    Next t
+End Function
+
+Private Function is_level_name(ByVal word As String) As Boolean
+    is_level_name = word Like "l#" Or word Like "l##"
+End Function
+
+Private Function has_statement() As Boolean
+    Dim lines() As String, i As Long, text As String, body As Boolean
+    lines = Split(result, vbLf)
+    For i = 0 To UBound(lines)
+        text = Trim$(lines(i))
+        If body And Len(text) > 0 And Left$(text, 1) <> "#" Then has_statement = True
+        If lines(i) = "try:" Then body = True
+    Next i
+End Function
+
+Private Function indent_of(ByVal p As Long) As String
+    Dim start As Long
+    If p > 1 Then start = InStrRev(source, vbLf, p - 1)
+    indent_of = Mid$(source, start + 1, p - start - 1)
+End Function
+
+' The code from one position to another, with its next lines moved in. Lines inside a
+' text stay where they are, because their spaces are part of the text.
+Private Function source_text(ByVal first As Long, ByVal last As Long, ByVal move_in As String) As String
+    Dim t As Long, p As Long, text As String, found As Long
+    If InStr(Mid$(source, first, last - first + 1), vbLf) = 0 Or Len(move_in) = 0 Then
+        source_text = Mid$(source, first, last - first + 1)
+        Exit Function
+    End If
+    p = first
+    For t = 1 To token_count
+        If tokens(t).kind = IS_TEXT And tokens(t).first >= first And tokens(t).last <= last Then
+            found = tokens(t).first
+            text = text & Replace(Mid$(source, p, found - p), vbLf, vbLf & move_in) & tokens(t).txt
+            p = tokens(t).last + 1
+        End If
+    Next t
+    source_text = text & Replace(Mid$(source, p, last - p + 1), vbLf, vbLf & move_in)
+End Function
+
+'------------------------------------------------------------------------------
+' The line that plays all the games
+'------------------------------------------------------------------------------
+' True for a line such as picks5 = [l5(x) for x in games5], and for a later line that
+' uses its result. Names it makes are added to dropped. Not for a line that prepares
+' something for the level, such as goods["Cost"] = [cost(x) for x in goods["Name"]].
+Private Function plays_all_games(ByVal t1 As Long, ByVal t2 As Long, ByVal level_only As Boolean, _
+                                 ByRef dropped As String) As Boolean
+    Dim t As Long, loops As Boolean, plays As Boolean, equals As Long, word As String
+    If Len(Trim$(own_functions)) = 0 Or tokens(t1).kind = IS_COMMENT Then Exit Function
+    If has(BLOCK_WORDS, tokens(t1).txt) Or tokens(t1).txt = "@" Then Exit Function
+    For t = t1 To t2
+        word = tokens(t).txt
+        If tokens(t).kind = IS_NAME Then
+            If has(dropped, word) Then plays_all_games = True
+            If word = "for" And tokens(t).depth > 0 Then loops = True
+            If has(own_functions, word) And tokens(t + 1).txt = "(" Then
+                If is_level_name(word) Or Not level_only Then plays = True
+            End If
+        ElseIf word = "=" And tokens(t).depth = 0 Then
+            equals = t
+        End If
+    Next t
+    If equals > t1 And Not level_only Then
+        If tokens(equals - 1).txt = "]" Then plays = False
+    End If
+    If tokens(t1).txt <> "print" And loops Then
+        If plays Or (tokens(t1).txt = "[" And t2 + 1 = token_count) Then plays_all_games = True
+    End If
+    If plays_all_games Then
+        For t = t1 To equals - 1
+            If tokens(t).kind = IS_NAME Then dropped = dropped & " " & tokens(t).txt & " "
+        Next t
+    End If
+End Function
+
+Private Function has(ByVal words As String, ByVal word As String) As Boolean
+    has = InStr(1, words, " " & word & " ", vbBinaryCompare) > 0
+End Function
+
+'------------------------------------------------------------------------------
+' The prints
+'------------------------------------------------------------------------------
+' Writes one line of the code. "if x: y = 1" and "a = 1; b = 2" are split, so that each
+' print stands under the same condition as its statement.
+Private Sub write_statements(ByVal t1 As Long, ByVal t2 As Long, ByVal indent As String)
+    Dim t As Long, start As Long, lambdas As Long, is_block As Boolean, after_case As String
+
+    is_block = has(BLOCK_WORDS, tokens(t1).txt)
+    If tokens(t1).txt = "case" And t2 > t1 Then
+        after_case = tokens(t1 + 1).txt
+        is_block = Not (after_case Like "*=" Or after_case = "." Or after_case = "," Or after_case = ":")
+    End If
+    start = t1
+    For t = t1 To t2
+        If tokens(t).depth = 0 And tokens(t).kind <> IS_TEXT And tokens(t).kind <> IS_COMMENT Then
+            Select Case tokens(t).txt
+                Case "lambda"
+                    lambdas = lambdas + 1
+                Case ":"
+                    If lambdas > 0 Then
+                        lambdas = lambdas - 1
+                    ElseIf is_block Then
+                        is_block = False
+                        If t < t2 Then
+                            If tokens(t + 1).kind <> IS_COMMENT Then
+                                write_line indent, source_text(tokens(start).first, tokens(t).last, STEP_IN)
+                                indent = indent & STEP_IN
+                                start = t + 1
+                            End If
+                        End If
+                    End If
+                Case ";"
+                    If t > start Then write_statement start, t - 1, indent
+                    start = t + 1
+            End Select
+        End If
+    Next t
+    If start <= t2 Then write_statement start, t2, indent
+End Sub
+
+Private Sub write_line(ByVal indent As String, ByVal text As String)
+    If Len(text) > 0 Then result = result & STEP_IN & indent & text & vbLf
+End Sub
+
+Private Sub write_statement(ByVal t1 As Long, ByVal t2 As Long, ByVal indent As String)
+    Dim last As Long, t As Long, equals As Long, changes As Long, colon As Long, target_end As Long
+    Dim code As String, text As String, values As String, target As String, target_value As String
+    Dim sign As String, before1 As String, before2 As String, after1 As String, after2 As String, can_fail As Boolean
+
+    last = t2
+    If tokens(last).kind = IS_COMMENT Then last = last - 1
+    text = source_text(tokens(t1).first, tokens(t2).last, STEP_IN)
+    If last >= t1 Then
+        code = "print('\n" & quoted(code_text(t1, last), False) & "')"
+        find_bound_names t1, last
+        If tokens(t1).txt = "return" Then
+            If last > t1 Then values = with_values(t1 + 1, last, is_conditional(t1 + 1, last), True)
+            If only_results Then
+                before1 = IIf(shown_parts > 0 And last > t1, "print(f'return " & values & "')", "")
+            Else
+                before1 = code
+                If last > t1 And shown_parts > 0 Then before2 = "print(f'" & values & "')"
+            End If
+        ElseIf Not has(BLOCK_WORDS, tokens(t1).txt) Then
+            For t = t1 To last
+                If tokens(t).depth = 0 And tokens(t).kind <> IS_TEXT Then
+                    sign = tokens(t).txt
+                    If sign = "lambda" Then Exit For
+                    If sign = ":" And equals = 0 And colon = 0 Then colon = t
+                    If sign = "=" Then equals = t
+                    If Len(sign) > 1 And Right$(sign, 1) = "=" And InStr("== != <= >= :=", sign) = 0 Then
+                        equals = t
+                        changes = t
+                    End If
+                End If
+            Next t
+        End If
+    End If
+
+    If equals > t1 And equals < last Then
+        target_end = IIf(colon > 0, colon, equals) - 1
+        target = quoted(code_text(t1, target_end), True)
+        target_value = with_values(t1, target_end, False, False)
+        values = with_values(equals + 1, last, is_conditional(equals + 1, last), False)
+        can_fail = shown_lookups > 0 And calls(equals + 1, last, False)
+        If only_results Then
+            after1 = "print(f'" & target & " = " & target_value & "')"
+        ElseIf changes > 0 Or can_fail Or calls(equals + 1, last, True) Or uses_target(t1, target_end, equals + 1, last) Then
+            ' The old values are gone, or may be, once the line has run
+            before1 = code
+            If changes > 0 Then
+                sign = tokens(changes).txt
+                sign = Left$(sign, Len(sign) - 1)
+                If has_sign(equals + 1, last) Then values = "(" & values & ")"
+                before2 = "print(f'" & target & " = " & target_value & " " & sign & " " & values & "')"
+            ElseIf shown_parts > 0 Then
+                before2 = "print(f'" & target & " = " & values & "')"
+            End If
+            after1 = "print(f'" & target & " = " & target_value & "')"
+        Else
+            after1 = code
+            If shown_parts > 0 Or calls(equals + 1, last, False) Then
+                after2 = "print(f'" & target_value & " = " & values & "')"
+            End If
+        End If
+    End If
+
+    write_line indent, before1
+    write_line indent, before2
+    write_line indent, text
+    write_line indent, after1
+    write_line indent, after2
+End Sub
+
+' The code without its comments, for showing
+Private Function code_text(ByVal t1 As Long, ByVal t2 As Long) As String
+    Dim t As Long, p As Long, text As String
+    p = tokens(t1).first
+    For t = t1 To t2
+        If tokens(t).kind = IS_COMMENT Then
+            text = text & RTrim$(Mid$(source, p, tokens(t).first - p))
+            p = tokens(t).last + 1
+        End If
+    Next t
+    code_text = text & Mid$(source, p, tokens(t2).last - p + 1)
+End Function
+
+Private Function quoted(ByVal text As String, ByVal formatted As Boolean) As String
+    text = Replace(Replace(Replace(text, "\", "\\"), "'", "\'"), vbLf, "\n")
+    If formatted Then text = Replace(Replace(text, "{", "{{"), "}", "}}")
+    quoted = text
+End Function
+
+' The code as the inside of an f-string, with each variable in curly brackets. A lookup
+' such as costs[town] is shown as one value. When the line may skip it, as in
+' "costs[town] if town else 0", it stays code and only the names inside it are shown.
+Private Function with_values(ByVal t1 As Long, ByVal t2 As Long, ByVal conditional As Boolean, _
+                             ByVal returning As Boolean) As String
+    Dim t As Long, chain_end As Long, text As String, p As Long, shown As Boolean, gap As String
+
+    shown_parts = 0
+    shown_lookups = 0
+    p = tokens(t1).first
+    t = t1
+    Do While t <= t2
+        gap = Mid$(source, p, tokens(t).first - p)
+        If InStr(gap, vbLf) > 0 Then gap = " "
+        text = text & gap
+        chain_end = t
+        shown = False
+        If tokens(t).kind = IS_NAME Then
+            shown = is_shown(t, t2, conditional, chain_end)
+        ElseIf returning And Not conditional And tokens(t).txt = "(" Then
+            shown = is_small_sum(t, t1, t2, chain_end)
+        End If
+        If shown Then
+            text = text & "{" & Mid$(source, tokens(t).first, tokens(chain_end).last - tokens(t).first + 1) & "}"
+            shown_parts = shown_parts + 1
+        Else
+            chain_end = t
+            If tokens(t).kind <> IS_COMMENT Then text = text & quoted(tokens(t).txt, True)
+        End If
+        p = tokens(chain_end).last + 1
+        t = chain_end + 1
+    Loop
+    with_values = text
+End Function
+
+' Whether the name at t is a variable to show, and where the part to show ends
+Private Function is_shown(ByVal t As Long, ByVal t2 As Long, ByVal conditional As Boolean, ByRef chain_end As Long) As Boolean
+    Dim word As String, e As Long, before_method As Long, i As Long, lookup As Boolean
+
+    word = tokens(t).txt
+    If has(KEYWORDS, word) Or has(bound_names, word) Or has(MODULES, word) Or has(BUILT_IN, word) Or has(own_functions, word) Then Exit Function
+    If t > 1 Then
+        If tokens(t - 1).txt = "." Then Exit Function
+    End If
+    If t < t2 Then
+        If tokens(t + 1).txt = "(" Or tokens(t + 1).txt = ":=" Then Exit Function
+        If tokens(t + 1).txt = "=" And tokens(t).depth > 0 Then Exit Function        ' a named argument
+    End If
+
+    e = t
+    Do While e < t2
+        If tokens(e + 1).txt = "." And e + 2 <= t2 Then
+            before_method = e
+            e = e + 2
+        ElseIf tokens(e + 1).txt = "[" Then
+            before_method = 0
+            lookup = True
+            e = closing(e + 1, t2)
+        Else
+            Exit Do
+        End If
+    Loop
+    If e < t2 Then
+        If tokens(e + 1).txt = "(" Then
+            If before_method = 0 Then Exit Function
+            e = before_method                       ' names.index(x): show names
+            If e - 2 >= t And has(" str dt ", tokens(e).txt) Then e = e - 2      ' names.str.upper(): show names
+            lookup = False
+            For i = t To e
+                If tokens(i).txt = "[" Then lookup = True
+            Next i
+        End If
+    End If
+    chain_end = e
+    If e > t Then
+        If conditional Then Exit Function
+        If InStr(Mid$(source, tokens(t).first, tokens(e).last - tokens(t).first), vbLf) > 0 Then Exit Function
+        For i = t To e
+            If tokens(i).kind = IS_NAME And has(bound_names, tokens(i).txt) Then Exit Function
+            If tokens(i).txt = ":=" Then Exit Function
+            If tokens(i).txt = "(" And i > t Then
+                If tokens(i - 1).txt = "]" Or tokens(i - 1).txt = ")" Then Exit Function
+                If tokens(i - 1).kind = IS_NAME And Not has(KEYWORDS, tokens(i - 1).txt) Then
+                    If Not has(SAFE_CALLS, tokens(i - 1).txt) Or tokens(i - 2).txt = "." Then Exit Function
+                End If
+            End If
+        Next i
+        If lookup Then shown_lookups = shown_lookups + 1
+    End If
+    is_shown = True
+End Function
+
+' In a return, (1 + extra) is shown as its value. Not when it is all that is returned.
+Private Function is_small_sum(ByVal t As Long, ByVal t1 As Long, ByVal t2 As Long, ByRef chain_end As Long) As Boolean
+    Dim e As Long, i As Long, names As Long
+    If t > t1 Then
+        If tokens(t - 1).txt = ")" Or tokens(t - 1).txt = "]" Then Exit Function
+        If tokens(t - 1).kind = IS_NAME And Not has(KEYWORDS, tokens(t - 1).txt) Then Exit Function
+    End If
+    e = closing(t, t2)
+    If tokens(e).txt <> ")" Or (t = t1 And e = t2) Or e = t + 1 Then Exit Function
+    If InStr(Mid$(source, tokens(t).first, tokens(e).last - tokens(t).first), vbLf) > 0 Then Exit Function
+    For i = t + 1 To e - 1
+        Select Case tokens(i).txt
+            Case "(", ",", ":=": Exit Function
+        End Select
+        If tokens(i).kind = IS_NAME Then
+            If Not has(KEYWORDS, tokens(i).txt) Then names = names + 1
+        End If
+    Next i
+    chain_end = e
+    is_small_sum = names > 0
+End Function
+
+Private Function closing(ByVal t As Long, ByVal t2 As Long) As Long
+    Dim e As Long
+    For e = t + 1 To t2
+        If tokens(e).depth = tokens(t).depth And InStr(")]}", tokens(e).txt) > 0 And tokens(e).kind = IS_SIGN Then Exit For
+    Next e
+    closing = IIf(e > t2, t2, e)
+End Function
+
+' Whether the line can skip a part of itself
+Private Function is_conditional(ByVal t1 As Long, ByVal t2 As Long) As Boolean
+    Dim t As Long
+    For t = t1 To t2
+        Select Case tokens(t).txt
+            Case "if", "and", "or", "for", "lambda": is_conditional = True
+        End Select
+    Next t
+End Function
+
+' Whether the code is a sum or the like, and not one value such as costs[town]
+Private Function has_sign(ByVal t1 As Long, ByVal t2 As Long) As Boolean
+    Dim t As Long
+    For t = t1 To t2
+        If tokens(t).depth = 0 Then
+            If tokens(t).kind = IS_SIGN Then
+                If InStr(".()[]{}", tokens(t).txt) = 0 Then has_sign = True
+            ElseIf has(KEYWORDS, tokens(t).txt) Then
+                has_sign = True
+            End If
+        End If
+    Next t
+End Function
+
+Private Sub find_bound_names(ByVal t1 As Long, ByVal t2 As Long)
+    Dim t As Long, i As Long, stop_word As String
+    bound_names = " "
+    For t = t1 To t2
+        If tokens(t).kind = IS_NAME Then
+            stop_word = ""
+            If tokens(t).txt = "for" Then stop_word = "in"
+            If tokens(t).txt = "lambda" Then stop_word = ":"
+            If Len(stop_word) > 0 Then
+                For i = t + 1 To t2
+                    If tokens(i).txt = stop_word And tokens(i).depth = tokens(t).depth Then Exit For
+                    If tokens(i).kind = IS_NAME Then bound_names = bound_names & tokens(i).txt & " "
+                Next i
+            ElseIf t < t2 Then
+                If tokens(t + 1).txt = ":=" Then bound_names = bound_names & tokens(t).txt & " "
+            End If
+        End If
+    Next t
+End Sub
+
+' Whether the code calls something that could change a variable. With only_taking, whether
+' it calls something that surely does, such as pop.
+Private Function calls(ByVal t1 As Long, ByVal t2 As Long, ByVal only_taking As Boolean) As Boolean
+    Dim t As Long, root As Long
+    For t = t1 + 1 To t2
+        If tokens(t).txt = "(" And tokens(t).kind = IS_SIGN Then
+            If tokens(t - 1).kind = IS_NAME And Not has(KEYWORDS, tokens(t - 1).txt) Then
+                If has(TAKING_CALLS, tokens(t - 1).txt) Then
+                    calls = True
+                ElseIf Not only_taking Then
+                    root = t - 1
+                    Do While root - 2 >= t1
+                        If tokens(root - 1).txt <> "." Then Exit Do
+                        root = root - 2
+                    Loop
+                    If root < t - 1 Then
+                        If Not has(MODULES, tokens(root).txt) Then calls = True
+                    ElseIf Not has(BUILT_IN, tokens(root).txt) And Not has(SAFE_CALLS, tokens(root).txt) Then
+                        calls = True
+                    End If
+                End If
+            ElseIf Not only_taking And (tokens(t - 1).txt = ")" Or tokens(t - 1).txt = "]") Then
+                calls = True
+            End If
+        End If
+    Next t
+End Function
+
+' Whether a variable that the line sets is also used in its value, as in n = n + 1
+Private Function uses_target(ByVal t1 As Long, ByVal target_end As Long, ByVal value_start As Long, ByVal t2 As Long) As Boolean
+    Dim t As Long, i As Long
+    t = t1
+    Do While t <= target_end
+        If tokens(t).txt = "[" And t > t1 Then
+            If tokens(t - 1).kind = IS_NAME Or tokens(t - 1).txt = "]" Then t = closing(t, target_end)
+        ElseIf tokens(t).kind = IS_NAME And Not has(bound_names, tokens(t).txt) Then
+            For i = value_start To t2
+                If tokens(i).kind = IS_NAME And tokens(i).txt = tokens(t).txt And tokens(i - 1).txt <> "." Then uses_target = True
+            Next i
+        End If
+        t = t + 1
+    Loop
+End Function

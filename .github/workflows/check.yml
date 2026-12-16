@@ -15,4 +15,5 @@ jobs:
       # The versions Python in Excel runs (seen in Excel, December 2026)
       - run: pip install numpy==1.26.4 pandas==2.2.2
       - run: python tools/kit_check.py
+      - run: python tools/vba_check.py
       - run: python -m unittest discover tests

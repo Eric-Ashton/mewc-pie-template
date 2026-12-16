@@ -21,6 +21,8 @@ def xrun(work):
                 signal.signal(signal.SIGALRM, bell)
                 signal.setitimer(signal.ITIMER_REAL, max(.05, (XBUDGET - time.time() + began) / 4))
             return work(*given, **named)
+        except XStop:           # a debug copy has printed enough
+            raise
         except Exception as error:
             if timed:
                 signal.setitimer(signal.ITIMER_REAL, 0)
