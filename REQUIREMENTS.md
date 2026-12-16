@@ -8,8 +8,8 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 |---|---|
 | Writing Python cells from VBA (PY-1, PY-5) | Done and tested in Excel: `vba/python_cells.bas` |
 | Python kit (KIT requirements) | Done: `kit/`, with tests |
-| Setup steps that follow fixed rules: import, row labels, level cells, bonus block, AG, Hints | Next |
-| [Detection rules](#detection-rules) and the block classifier | To be written |
+| Setup steps that follow fixed rules: import, row labels, level cells, bonus block, AG, Hints | Done: `vba/setup_workbook_subs.bas` and `vba/level_cells.bas`. Run on all 77 practice cases ([results](#acceptance)) |
+| [Detection rules](#detection-rules) and the block classifier | Next. Until then the yellow setup cell holds only `#Setup Data`, and no level cell loads an in-line table (LVL-9) |
 | Colour work | After the classifier |
 | DebugPython, guess-and-check, level data table | Not started |
 
@@ -119,11 +119,11 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 |---|---|---|
 | PREP-1 | The three inputs are in C1 to C3 | Must |
 | PREP-2 | The inputs are checked before anything else. The folder and case file checks and their messages come from `case_inputs_valid`. The model file name check is new: the name is filled in, is a valid file name ending in .xlsm, and is not the case file or the template itself. Any failure stops the run with a message, and the workbook is left exactly as it was: nothing saved and nothing half built | Must |
-| PREP-3 | If the model file already exists, the setup asks before overwriting it. Yes backs it up first. No stops the run with nothing saved or changed. The author's case file is opened read-only and never saved | Must |
-| PREP-4 | The finished workbook contains no LAMBDA: no Lamb sheet, no defined name holding a LAMBDA, and no formula written by the setup that calls one | Must |
+| PREP-3 | If the model file already exists, the setup asks before overwriting it. Yes backs it up first. No stops the run with nothing saved or changed. The template file itself is never saved either, where the EFL setup saved it first. The author's case file is opened read-only and never saved | Must |
+| PREP-4 | The finished workbook contains no LAMBDA: no Lamb sheet, no defined name holding a LAMBDA, and no formula written by the setup that calls one. A LAMBDA the case author defined stays, because the author's own sheets use it (Powerlifting and The World Calendar have one) | Must |
 | PREP-5 | Prep has one button, Setup, which runs the whole sequence once. It is the form-control button already on your PiE Prep sheet, over P1 to S3. It is the only button in the template outside the guess-and-check sheets | Must |
 | PREP-6 | The model file is saved with calculation set to automatic, so it opens that way the next time. Decided Dec 15, 2026, knowing that Partial mode runs only the edited cell ([What Excel does](#what-excel-does)): automatic always shows the effect of an edit on every level | Must |
-| PREP-7 | The setup asks nothing except the overwrite question (PREP-3), and has no settings beyond the three inputs | Must |
+| PREP-7 | The setup asks nothing except the overwrite question (PREP-3), and has no settings beyond the three inputs. If no sheet has a name it knows, it takes the one with the most rows and says so in ErrorLog. Excel's own questions are off too: Ironman links to a workbook that is not there, and Excel stops to ask for it | Must |
 
 ### Case sheet
 
@@ -132,8 +132,9 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | CASE-1 | `classify_rows` gives the same labels as today, including its handling of other languages, merged cells, error cells and protected sheets | Must |
 | CASE-2 | For each level the setup records the header row, the example row, the first and last game row, the input columns, and the columns for points (D), answer (E) and check (F) | Must |
 | CASE-3 | Input columns run from G to the last column used in the level's game rows. Their header texts are kept for naming | Must |
-| CASE-4 | A level whose inputs are not a single block from G is flagged, and its skeleton uses the zip form | Should |
+| CASE-4 | A level whose inputs start to the right of G is read column by column, in the zip form when there are several. A level with no inputs at all gets the game number | Should |
 | CASE-5 | The Current Score formula stops at the last game row of the last level. The setup finds the formula under the "Current Score" label and checks every range in it. A range that runs further down, or that names a whole column, is cut to end at that row. Without this the bonus block copied to the bottom is counted a second time. Axel the Elf has such a formula, `=SUMPRODUCT(--(F:F=1),D:D)` | Must |
+| CASE-6 | The imported sheets are calculated before they are read. Several Web Practice files number their games with formulas that have no stored result, and those games read as blank otherwise | Must |
 
 ### Data blocks
 
@@ -173,12 +174,12 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 |---|---|---|
 | LVL-1 | Each level gets one Python cell in column E on its first game row, so the answers spill down the level's answer cells | Must |
 | LVL-2 | The cell starts with `#Level n`, then loads any in-line tables (LVL-9), then reads the example row into example variables | Must |
-| LVL-3 | A level with one to three input columns gets one named argument per column, named from the column header by the naming rules. A level with four or more gets a single `row` argument | Must |
+| LVL-3 | A level with one to three input columns gets one named argument per column, named from the column header by the naming rules (SET-6): the whole words of the header that fit in 15 characters, without "of", "the" and the like. A word Python needs is swapped, so Time gives `clock` and Row gives `row_n`. A level with four or more gets a single `row` argument | Must |
 | LVL-4 | Then come `@xrun`, `def ln(...):`, an empty `return`, and a `print` of the function on the example | Must |
 | LVL-5 | The cell ends with `gamesN`, `picksN` and `picksN`, with every answer wrapped in `xround`. The default is no decimals; a level that needs some is changed by hand, as in `xround(l1(x), 2)` | Must |
 | LVL-6 | `gamesN` is a column read with `[0]` for one input column and `.values` for several | Must |
 | LVL-7 | A level with no example row uses its first game row as the example. A level with several example rows prints the function over all of them | Must |
-| LVL-8 | The level's answer cells are confirmed empty before the cell is written, so the spill cannot be blocked | Must |
+| LVL-8 | The level's answer cells are emptied before the cell is written, and ErrorLog says so if they held anything, so the spill cannot be blocked | Must |
 | LVL-9 | A block whose scope is in-line in Level n is loaded in that level's cell, directly under `#Level n` and above the example lines, with the same lines and `print` it would have had in the setup cell | Must |
 
 ### Bonus block
@@ -268,24 +269,24 @@ So the goal is a good first guess, made once. The yellow cell and the level cell
 
 The practice set already holds the expected answers for most of these tests: 77 delivered templates and the 955 classified blocks of Case Data Types v03, which covers 73 cases.
 
-| ID | Test | Pass when |
-|---|---|---|
-| T-1 | The PY-1 scratch test. **Passed Dec 15, 2026** | A VBA-written cell holding 8,000 characters, double quotes and a percent sign calculates |
-| T-2 | Level cells on all 77 cases | Each level's cell address, example range and games range equal those in the delivered practice template |
-| T-3 | Bonus rows | On the five sample cases, the same bonus answer cells as in the sample. On the other 72, whose templates have no bonus block, every Bonus or Trivia row in the case has its cell |
-| T-4 | Block types on the 265 hand-checked or viewed rows of Case Data Types v03 | Type and range agree on at least 90% of the Tables and Grids rows, and every miss is listed with its reason |
-| T-5 | The setup cell in Excel, all 77 cases | It runs with no error and prints one line per loaded block |
-| T-6 | Value copies on three fill maps checked by eye, starting with the Track sheet of 24 Hours of Le MEWC | Every cell of the copy holds the legend meaning of the original cell's fill |
-| T-7 | The bonus block | Top links, placeholder cells and the spilled check copies match the five samples, and are present and formatted on every other case |
-| T-8 | AG and Hints | Same rows and values as the EFL template produces for the same case |
-| T-9 | One case in all three file kinds | The generated Python cells are identical |
-| T-10 | Timing | The slowest practice case finishes within 15 seconds |
-| T-11 | Bad inputs: a wrong directory, a missing case file, a bad model file name, and No to the overwrite question | A message appears (none is needed after No), and the workbook is unchanged and unsaved |
-| T-12 | Reopening the saved model file | Calculation is automatic |
-| T-13 | The five sample cases | The VBA's output has the same Python cells, names and added sheets as the hand-built ready-to-solve files |
-| T-14 | Current Score on all 77 cases, with every answer correct | The score equals the case's maximum, with no bonus counted twice |
+| ID | Test | Pass when | Result, Dec 15, 2026 |
+|---|---|---|---|
+| T-1 | The PY-1 scratch test | A VBA-written cell holding 8,000 characters, double quotes and a percent sign calculates | **Passed** |
+| T-2 | Level cells on all 77 cases | Each level's cell address, example range and games range equal those in the delivered practice template | **517 of 525.** The 8 others are Lost Instructions (6), Origami and The Grand Excel Fair (1 each), where the templates have a fix made by hand or inputs no rule would pick. All 525 cells are in the right place, and 315 have the same argument names |
+| T-3 | Bonus rows | On the five sample cases, the same bonus answer cells as in the sample. On the other 72, whose templates have no bonus block, every Bonus or Trivia row in the case has its cell | **Passed.** 384 bonuses in 77 cases |
+| T-4 | Block types on the 265 hand-checked or viewed rows of Case Data Types v03 | Type and range agree on at least 90% of the Tables and Grids rows, and every miss is listed with its reason |  |
+| T-5 | The setup cell in Excel, all 77 cases | It runs with no error and prints one line per loaded block | Waits for the classifier. The kit, level and bonus cells of the five samples run with no error |
+| T-6 | Value copies on three fill maps checked by eye, starting with the Track sheet of 24 Hours of Le MEWC | Every cell of the copy holds the legend meaning of the original cell's fill |  |
+| T-7 | The bonus block | Top links, placeholder cells and the spilled check copies match the five samples, and are present and formatted on every other case | **Passed** for links, cells and checks on all 77. The formats were compared on the five samples |
+| T-8 | AG and Hints | Same rows and values as the EFL template produces for the same case | **Passed** against the five samples, cell by cell. On all 77, each of the 10,247 games has its AG row and every hint its formulas. Not compared with EFL output for the same case |
+| T-9 | One case in all three file kinds | The generated Python cells are identical | **Passed.** 107 of 108 Hidden Feedback and Web Practice files give the same cells. In the other, Mzansi Hotel, the file itself gives most games 0 points |
+| T-10 | Timing | The slowest practice case finishes within 15 seconds | **Passed.** 2 seconds is typical and 7 the slowest, without the classifier |
+| T-11 | Bad inputs: a wrong directory, a missing case file, a bad model file name, and No to the overwrite question | A message appears (none is needed after No), and the workbook is unchanged and unsaved | **Passed** |
+| T-12 | Reopening the saved model file | Calculation is automatic | **Passed** |
+| T-13 | The five sample cases | The VBA's output has the same Python cells, names and added sheets as the hand-built ready-to-solve files | Level and bonus cells, AG, Hints and tab order match. 3 of 35 levels have other argument names. The tables, value copies and _blocks wait for the classifier |
+| T-14 | Current Score on all 77 cases, with every answer correct | The score equals the case's maximum, with no bonus counted twice | **Passed** on the 75 cases that have a score formula |
 
-T-2 to T-4 can run unattended from a test macro that loops over the practice folders. T-5 onwards need Excel with Python and someone looking.
+`tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, and `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13. Run both after any change to the VBA. The other results come from one-time checks.
 
 ## What Excel does
 
@@ -301,6 +302,10 @@ Measured in Excel build 20625 on Dec 15, 2026, with Python cells written and edi
 | Partial mode: a Python cell is edited | Only that cell runs. It can use everything the cells above defined, and ordinary formulas that read its answers update |
 | Partial mode: a cell above is edited, or an input changes | Cells below keep their old answers until they are edited or F9 is pressed. F9 clears the variables and runs everything |
 | The kit | All its cells together take about 0.8 seconds per run |
+| A Python cell gives None | It shows None, but 0 where the author formatted the cell with `0` |
+| Excel is hidden (started by a script) | Python cells still calculate, and the setup's zoom and scroll are kept |
+| Many workbooks calculated in a short time | Python cells showed #BLOCKED! once, for about a minute, then worked again |
+| A sheet is copied after the last tab, and that tab is hidden | The copy lands before the last visible tab. A Hidden Feedback file ends in a hidden Answers sheet |
 | Versions | Python 3.12.4 on Linux |
 
 ## Sample files

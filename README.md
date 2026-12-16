@@ -2,12 +2,16 @@
 
 Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) cases with Python in Excel. It is the successor to my formula library, [mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas).
 
-**Work in progress.** The Python kit works. The VBA that turns a case file into a ready-to-solve workbook is being built, and there is no finished template to download yet.
+**Work in progress.** The Python kit works, and the Setup macro turns a case file into a workbook with a Python cell ready for every level and bonus. Finding and loading the tables and maps is next. There is no finished template to download yet.
 
 | Path | What |
 |---|---|
 | `kit/*.py` | The Python kit. Each file is one Python cell on the Prep sheet, run in name order |
 | `vba/python_cells.bas` | Writes and reads Python cells from VBA, and loads the kit into a workbook |
+| `vba/setup_workbook_subs.bas` | The Setup button: imports the case, labels its rows, builds AG and Hints |
+| `vba/level_cells.bas` | Writes the Python cells for the levels and bonuses |
+| `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from |
+| `tools/run_setup.ps1`, `tools/compare_setup.py` | Run Setup on a set of practice cases and compare the result with finished templates |
 | `tools/kit_check.py` | Checks that every kit file compiles and fits in a cell |
 | `tools/replay_solves.py` | Runs solved workbooks with the old and new kit and compares the answers |
 | `tests/` | Tests for the kit |

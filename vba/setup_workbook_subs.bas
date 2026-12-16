@@ -1,0 +1,2032 @@
+Attribute VB_Name = "setup_workbook_subs"
+'==============================================================================
+' setup_workbook_subs  -  turns a case workbook into a "template ready to solve".
+'
+' Edited from the module of the same name in the EFL template (mewc-lambdas).
+' The import, the row labels, AG and Hints come from there. The level tabs are
+' gone: level_cells writes the Python on the Case sheet instead.
+'==============================================================================
+Option Explicit
+Option Private Module   ' keep these subs out of the Alt+F8 list; the Setup button still reaches them
+
+' Keyword lists used by classify_rows / IsHeaderRow. They are matched against
+' lower-cased, accent-folded text (see FoldText), so "Pontos", "Bonus" with a
+' circumflex, "Reponse" with an accent and "Nivel" with an accent all hit.
+' Pipe-separated substrings.
+Private Const POINT_WORDS As String = "point|pts|score|marks|pont|punt|punkt|pkt|poin"
+Private Const ANSWER_WORDS As String = "answer|response|resp|repons|antwort|antwoord|svar|odpow|risp"
+Private Const LABEL_WORDS As String = "game|question|q#|q #|jogo|pergunta|juego|pregunta|frage|spiel|partita|domanda|vraag|spel|#|no."
+Private Const EXAMPLE_WORDS As String = "exampl|exemp|ejemp|esemp|beispiel|voorbeeld|przyk"
+Private Const BONUS_WORDS As String = "bonus|bono|bonif|trivia"
+Private Const LEVEL_WORDS As String = "level|nivel|niveau|stufe|livello|poziom|lygis"
+
+' Workbooks
+Public attempt_workbook As Workbook
+Public case_workbook As Workbook
+
+' Worksheets
+Public prep_worksheet As Worksheet
+Public case_worksheet As Worksheet
+Public case_copy As Worksheet
+Public all_games_worksheet As Worksheet
+
+' The three Prep inputs, read by read_prep_inputs
+Public case_path As String
+Public case_filename As String
+Public attempt_filename As String
+
+' Integers and Arrays
+Public last_row_case As Long
+Public last_col_case As Long
+Public number_of_levels As Long
+Public header_row_numbers() As Long
+
+' Column widths (points) for each sheet import_case copies in from the case
+' workbook, captured before set_normal_style repoints the workbook's Normal
+' style. ColumnWidth is denominated in "characters of the Normal font", so
+' the same numeric value renders at a different physical size once Normal
+' changes - set_normal_style converts these captured, font-independent POINT
+' widths back into the right ColumnWidth numbers once the new Normal is in
+' effect. See FreezeEffectiveFont for the equivalent fix for cell fonts.
+Private gCaseSheets As Collection
+Private gCaseColWidths As Collection
+Private gSourceSheetNames As Collection   ' imported sheet names in the case file's own order (minus the case sheet) - drives order_worksheets
+Private gCaseWasOpen As Boolean     ' the case file was already open in Excel - leave it open
+
+' Lightweight per-stage timing. TimeMark records the seconds elapsed since the
+' previous mark; WriteTimingLog dumps the whole breakdown to the ErrorLog sheet
+' (columns F:H) at the end of a run so a slow stage is easy to spot. Overhead is
+' a Timer read per mark; the sheet is written once, at the end.
+Private gTimeLabels(1 To 40) As String
+Private gTimeSecs(1 To 40) As Double
+Private gTimeN As Long
+Private gTimePrev As Double
+Private gTimeStart As Double
+
+Public Sub setup_workbook()
+    Dim problem As String
+    Set attempt_workbook = ThisWorkbook
+
+    ' Nothing is saved or changed until the inputs are good and any overwrite is agreed.
+    problem = prep_input_problem()
+    If Len(problem) > 0 Then
+        MsgBox problem & vbLf & vbLf & "Setup stopped. Nothing was saved or changed.", vbCritical, "Setup"
+        Exit Sub
+    End If
+    If file_exists(model_path()) Then
+        If MsgBox(attempt_filename & " already exists in the case folder." & vbLf & vbLf & _
+                  "Overwrite it? A copy goes to the backups folder first.", _
+                  vbYesNo + vbQuestion, "Setup") <> vbYes Then Exit Sub
+    End If
+
+    On Error GoTo ErrorHandler
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    Application.Calculation = xlCalculationManual
+    ' Off for the whole run. Without it Excel asks where a linked workbook is when a
+    ' case has outside links (Ironman), and setup may ask only about overwriting.
+    Application.DisplayAlerts = False
+    Call TimeReset
+
+    ' These two must work: without a saved copy and a Case sheet there is nothing to build on.
+    Call save_as_model
+    Call TimeMark("01 save as model file")
+    Call import_case
+
+    ' --- Best-effort stages ---------------------------------------------------
+    ' There is no time to debug a stage in a round, and a partly built template is
+    ' more useful than none. Each stage logs its own failure to ErrorLog and
+    ' raises it again; the error is dropped here so the next stage still runs.
+    ' The FIRST entry in ErrorLog is the real cause.
+    On Error Resume Next
+    Call check_kit
+    Call set_normal_style
+    Err.Clear: Call TimeMark("07 set_normal_style")
+    Call classify_rows
+    Err.Clear: Call TimeMark("08 classify_rows")
+    Call record_levels
+    Err.Clear: Call TimeMark("09 record_levels")
+    Call create_all_games_worksheet
+    Err.Clear: Call TimeMark("10 create_all_games_worksheet")
+    Call create_hints_sheet
+    Err.Clear: Call TimeMark("11 create_hints_sheet")
+    Call write_setup_cell
+    Err.Clear: Call TimeMark("12 write_setup_cell")
+    Call write_level_cells
+    Err.Clear: Call TimeMark("13 write_level_cells")
+    Call write_bonus_block
+    Err.Clear: Call TimeMark("14 write_bonus_block")
+    Call cut_score_ranges
+    Err.Clear: Call TimeMark("15 cut_score_ranges")
+    Call delete_case_copy
+    Call zoom_solving_sheets
+    Err.Clear: Call TimeMark("16 zoom_solving_sheets")
+    Call order_worksheets
+    Err.Clear: Call TimeMark("17 order_worksheets")
+    On Error GoTo ErrorHandler
+    ' --- end of best-effort stages --------------------------------------------
+
+Cleanup:
+    On Error Resume Next
+    Call CloseCaseWorkbook              ' no exit may leave the author's file open
+    Call WriteTimingLog
+    ErrorLogSheet().Visible = xlSheetHidden
+    Call show_case_instructions(False)
+    Application.DisplayAlerts = True
+    Application.ScreenUpdating = True
+    Application.EnableEvents = True
+    ' Automatic goes on before the save so the file opens that way next time.
+    Application.Calculation = xlCalculationAutomatic
+    If attempt_workbook.Name = attempt_filename Then attempt_workbook.Save
+    Exit Sub
+
+ErrorHandler:
+    Call LogError(Err.Number, Err.Description, "setup_workbook")
+    MsgBox "Setup stopped: " & Err.Description, vbCritical, "Setup"
+    Resume Cleanup
+End Sub
+
+' === Prep inputs ==============================================================
+
+Private Sub read_prep_inputs()
+    Set prep_worksheet = ThisWorkbook.Worksheets("Prep")
+    case_path = Trim$(CStr(prep_worksheet.Range("C1").Value))
+    Do While Right$(case_path, 1) = "\" And Len(case_path) > 3
+        case_path = Left$(case_path, Len(case_path) - 1)
+    Loop
+    case_filename = Trim$(CStr(prep_worksheet.Range("C2").Value))
+    attempt_filename = Trim$(CStr(prep_worksheet.Range("C3").Value))
+End Sub
+
+Private Function model_path() As String
+    model_path = case_path & "\" & attempt_filename
+End Function
+
+' What is wrong with the three inputs on Prep, or "" when setup can run.
+Public Function prep_input_problem() As String
+    Dim k As Long
+    On Error GoTo Unreadable
+    Call read_prep_inputs
+    If Len(case_path) = 0 Or Len(case_filename) = 0 Or Len(attempt_filename) = 0 Then
+        prep_input_problem = "Fill in the directory (C1), the case file name (C2) and the model file name (C3) on Prep."
+    ElseIf Not CreateObject("Scripting.FileSystemObject").FolderExists(case_path) Then
+        prep_input_problem = "Case folder not found:" & vbLf & case_path
+    ElseIf Not file_exists(case_path & "\" & case_filename) Then
+        prep_input_problem = "Case file not found:" & vbLf & case_path & "\" & case_filename
+    ElseIf LCase$(Right$(attempt_filename, 5)) <> ".xlsm" Or Len(attempt_filename) < 6 Then
+        prep_input_problem = "The model file name (C3) must end in .xlsm:" & vbLf & attempt_filename
+    ElseIf LCase$(attempt_filename) = LCase$(case_filename) Then
+        prep_input_problem = "The model file name (C3) is the same as the case file name (C2)."
+    ElseIf LCase$(attempt_filename) = LCase$(ThisWorkbook.Name) Then
+        prep_input_problem = "The model file name (C3) is the name of this workbook. Choose another name."
+    ElseIf workbook_is_open(attempt_filename) Then
+        prep_input_problem = attempt_filename & " is open in Excel. Close it first."
+    Else
+        For k = 1 To Len(attempt_filename)
+            If InStr("\/:*?""<>|", Mid$(attempt_filename, k, 1)) > 0 Then
+                prep_input_problem = "The model file name (C3) has a character Windows does not allow: " & _
+                                     Mid$(attempt_filename, k, 1)
+                Exit Function
+            End If
+        Next k
+    End If
+    Exit Function
+Unreadable:
+    prep_input_problem = "Could not read C1 to C3 on the Prep sheet: " & Err.Description
+End Function
+
+Private Function file_exists(ByVal path As String) As Boolean
+    file_exists = CreateObject("Scripting.FileSystemObject").FileExists(path)
+End Function
+
+Private Function workbook_is_open(ByVal file_name As String) As Boolean
+    Dim wb As Workbook
+    For Each wb In Application.Workbooks
+        If LCase$(wb.Name) = LCase$(file_name) Then workbook_is_open = True
+    Next wb
+End Function
+
+' The template file itself is never saved: its copy on disk stays as it was.
+Private Sub save_as_model()
+    If file_exists(model_path()) Then Call BackupExistingFile(model_path())
+    attempt_workbook.SaveAs Filename:=model_path(), FileFormat:=xlOpenXMLWorkbookMacroEnabled
+End Sub
+
+Private Sub check_kit()
+    If Len(read_python_cell(prep_worksheet.Range(KIT_FIRST_CELL))) = 0 Then
+        Call LogError(0, "No Python kit on Prep from " & KIT_FIRST_CELL & " down. Run load_kit on the template.", "check_kit")
+    End If
+End Sub
+
+' Pin the workbook's Normal style so default column widths stay stable across
+' setups. Moving sheets in/out (as import_case does) can silently flip the Normal
+' style to another font (e.g. Roboto), which widens every column even though the
+' zoom and units are unchanged. Aptos Narrow 11 is the intended baseline.
+'
+' "Normal" is a single style shared by the whole workbook, so this also
+' affects any Case/Data cell that doesn't have an explicit font of its own,
+' and every Case/Data column's width (ColumnWidth is denominated in
+' characters of Normal's font, so the same number renders at a different
+' physical size once Normal changes). import_case's FreezeEffectiveFont call
+' and CaptureColumnWidths snapshot (run before this stage) let the width
+' half be restored below, in point terms, once the new Normal is in effect.
+Private Sub set_normal_style()
+    On Error Resume Next
+    With attempt_workbook.Styles("Normal").Font
+        .Name = "Aptos Narrow"
+        .Size = 11
+    End With
+    On Error GoTo 0
+
+    Call RestoreCaseColumnWidths
+End Sub
+
+' Converts each column width import_case captured (in points, before Normal
+' changed) back into the ColumnWidth "characters of Normal font" number that
+' renders at that same physical size under whatever Normal is NOW, and
+' re-applies it. ColumnWidth<->Width isn't perfectly linear (Excel truncates
+' to whole pixels internally), so this calibrates a single points-per-
+' character ratio once, off a scratch column with no real content, and
+' applies it uniformly - close enough that nothing looks squished; not
+' pixel-perfect, and not needed for it to be.
+Private Sub RestoreCaseColumnWidths()
+    If gCaseSheets Is Nothing Then Exit Sub
+
+    ' Calibrate character-units-per-point off a scratch column, guarded on
+    ' its own so a failed/zero read here can't fall through and collapse
+    ' every captured column to zero width below.
+    Dim probe As Range
+    Dim ratio As Double
+    Const PROBE_CHAR_WIDTH As Double = 20
+    On Error Resume Next
+    Set probe = prep_worksheet.Columns("ZZ")
+    probe.ColumnWidth = PROBE_CHAR_WIDTH
+    ratio = PROBE_CHAR_WIDTH / probe.Width
+    probe.ColumnWidth = 8.43   ' Excel's stock default column width - leaves no visible trace
+    On Error GoTo 0
+    If ratio <= 0 Then Exit Sub   ' calibration failed - leave the captured widths applied as-is rather than risk zeroing columns
+
+    On Error Resume Next
+    Dim i As Long, c As Long
+    Dim ws As Worksheet, widths() As Double
+    For i = 1 To gCaseSheets.count
+        Set ws = gCaseSheets(i)
+        widths = gCaseColWidths(i)
+        For c = LBound(widths) To UBound(widths)
+            ws.Columns(c).ColumnWidth = widths(c) * ratio
+        Next c
+    Next i
+    On Error GoTo 0
+End Sub
+
+
+' === Import Case Subroutine ===
+Private Sub import_case()
+    On Error GoTo ErrorHandler
+    Dim ws As Worksheet
+    Dim full_case_path As String
+    full_case_path = case_path & "\" & case_filename
+    gCaseWasOpen = workbook_is_open(case_filename)
+
+    ' Open the case workbook defensively:
+    '   UpdateLinks:=0                  -> don't refresh external links on open
+    '   ReadOnly:=True                  -> guarantee we can't modify the author's file
+    '   IgnoreReadOnlyRecommended:=True -> skip the "open as read-only?" prompt
+    ' Also disable auto-running of any macros embedded in the case workbook for
+    ' the duration of the open, and the link-update prompt too.
+    Dim prev_auto_sec As Long
+    Dim prev_ask_update As Boolean
+    prev_auto_sec = Application.AutomationSecurity
+    prev_ask_update = Application.AskToUpdateLinks
+    Application.AutomationSecurity = msoAutomationSecurityForceDisable
+    Application.AskToUpdateLinks = False
+    If gCaseWasOpen Then
+        Set case_workbook = Workbooks(case_filename)
+    Else
+        Set case_workbook = Workbooks.Open(Filename:=full_case_path, UpdateLinks:=0, _
+                                           ReadOnly:=True, IgnoreReadOnlyRecommended:=True)
+    End If
+    Application.AskToUpdateLinks = prev_ask_update
+    Application.AutomationSecurity = prev_auto_sec
+    Call TimeMark("03 open case workbook")
+
+    ' --- Candidate names for the case-content sheet ---
+    ' Add new candidates to this array as future cases introduce new names.
+    Dim candidate_names As Variant
+    candidate_names = Array("Case", "Challenge", "Task", _
+                            "Question", "Problem", "Main", _
+                            "Puzzle", "Round")
+    Dim cand As Variant
+
+    ' --- Remove any leftover candidate sheets in the destination workbook ---
+    ' If we don't do this, Excel auto-renames the newly-copied sheet to
+    ' "Case (2)" etc. and the lookup binds to the stale template copy.
+    ' We also remove any previously-produced "case copy" so MakeCaseCopy
+    ' starts clean.
+    Dim alerts_prev As Boolean
+    alerts_prev = Application.DisplayAlerts
+    Application.DisplayAlerts = False
+    For Each cand In candidate_names
+        If SheetExists(attempt_workbook, CStr(cand)) Then
+            attempt_workbook.Worksheets(CStr(cand)).Delete
+        End If
+    Next cand
+    If SheetExists(attempt_workbook, "case copy") Then
+        attempt_workbook.Worksheets("case copy").Delete
+    End If
+    Application.DisplayAlerts = alerts_prev
+
+    ' Copy all sheets at the same time to preserve internal links.
+    ' Worksheets.Copy requires every source sheet to be xlSheetVisible,
+    ' so temporarily unhide anything that isn't and restore state afterward.
+    Dim srcSheetCount As Long
+    srcSheetCount = case_workbook.Worksheets.count
+
+    Dim origVisibility() As Long
+    ReDim origVisibility(1 To srcSheetCount)
+    Dim k As Long
+    For k = 1 To srcSheetCount
+        origVisibility(k) = case_workbook.Worksheets(k).Visible
+        case_workbook.Worksheets(k).Visible = xlSheetVisible
+    Next k
+
+    ' Anchor the copy on a (now-visible) sheet
+    case_workbook.Worksheets(1).Activate
+
+    Dim destBase As Long
+    destBase = attempt_workbook.Sheets.count
+    ' Excel drops copied (visible) sheets after the last VISIBLE sheet, which is
+    ' NOT necessarily Sheets(destBase) when that anchor is hidden. A model whose
+    ' last sheet is hidden (e.g. ErrorLog) would push the imports one slot before
+    ' destBase+1, and the locate-by-position logic below would then scan past the
+    ' case sheet and miss it. Make the anchor visible just for the copy so the
+    ' imports land exactly at destBase+1 .. destBase+srcSheetCount, then restore.
+    Dim anchorVis As Long
+    anchorVis = attempt_workbook.Sheets(destBase).Visible
+    attempt_workbook.Sheets(destBase).Visible = xlSheetVisible
+    case_workbook.Worksheets.Copy _
+        After:=attempt_workbook.Sheets(destBase)
+    attempt_workbook.Sheets(destBase).Visible = anchorVis
+    If gCaseWasOpen Then
+        For k = 1 To srcSheetCount
+            case_workbook.Worksheets(k).Visible = origVisibility(k)
+        Next k
+    End If
+    Call TimeMark("04 copy case sheets in")
+
+    ' Identify (and rename) the case sheet NOW - before the font freeze and
+    ' the rest of the build - so it can be put on screen while setup runs.
+
+    ' --- Locate the case-content sheet among the sheets we just copied ---
+    ' Only inspect the freshly-imported range (destBase+1 .. destBase+srcSheetCount)
+    ' so we cannot accidentally bind to a stale template sheet. We also accept
+    ' names that Excel has auto-suffixed with " (2)", " (3)", etc. in case a
+    ' collision still slipped through.
+    Set case_worksheet = Nothing
+    Dim ws_i As Long
+    Dim cand_ws As Worksheet
+    Dim cand_name As String, base_name As String
+    Dim paren_pos As Long
+    For ws_i = destBase + 1 To destBase + srcSheetCount
+        Set cand_ws = attempt_workbook.Sheets(ws_i)
+        cand_name = cand_ws.Name
+        ' Strip any trailing " (N)" Excel appended for name-collision resolution
+        base_name = cand_name
+        paren_pos = InStrRev(base_name, " (")
+        If paren_pos > 0 Then
+            If Right$(base_name, 1) = ")" Then
+                Dim inner As String
+                inner = Mid$(base_name, paren_pos + 2, Len(base_name) - paren_pos - 2)
+                If IsNumeric(inner) Then base_name = Left$(base_name, paren_pos - 1)
+            End If
+        End If
+        For Each cand In candidate_names
+            If StrComp(base_name, CStr(cand), vbTextCompare) = 0 Then
+                Set case_worksheet = cand_ws
+                Exit For
+            End If
+        Next cand
+        If Not case_worksheet Is Nothing Then Exit For
+    Next ws_i
+
+    ' --- Fallback: no name matched. Take the visible imported sheet with the ---
+    ' --- most used rows, and say so in ErrorLog. Setup asks no questions.    ---
+    If case_worksheet Is Nothing Then
+        Dim best_ws As Worksheet
+        Dim best_rows As Long
+        Dim cand_rows As Long
+        best_rows = 0
+        For ws_i = destBase + 1 To destBase + srcSheetCount
+            Set cand_ws = attempt_workbook.Sheets(ws_i)
+            If cand_ws.Visible = xlSheetVisible Then
+                cand_rows = GetLastUsedRow(cand_ws)
+                If cand_rows > best_rows Then
+                    best_rows = cand_rows
+                    Set best_ws = cand_ws
+                End If
+            End If
+        Next ws_i
+        If Not best_ws Is Nothing Then
+            Set case_worksheet = best_ws
+            Call LogError(0, "No sheet is named " & Join(candidate_names, ", ") & ". Used '" & _
+                          best_ws.Name & "', the one with the most rows.", "import_case")
+        End If
+    End If
+
+    ' Standardize the name to "Case" so the rest of the pipeline keeps working
+    If Not case_worksheet Is Nothing Then
+        If case_worksheet.Name <> "Case" Then
+            On Error Resume Next
+            case_worksheet.Name = "Case"
+            On Error GoTo ErrorHandler
+        End If
+    Else
+        Err.Raise vbObjectError + 520, "import_case", "The case file has no visible sheet with anything on it."
+    End If
+
+    ' --- Remove third-party add-in tracking sheets (done AFTER case lookup) ---
+    ' Some cases are saved by authors who have Capital IQ / AlphaSense / similar
+    ' add-ins installed. Those add-ins silently inject veryHidden tracking
+    ' sheets like "_avcts_version_hash". Besides being dead weight, their
+    ' presence at the tail of the Worksheets collection breaks Copy After:=
+    ' position indexing (the new copy ends up BEFORE the veryHidden tail
+    ' rather than after it). Delete them so downstream code (MakeCaseCopy,
+    ' create_all_games_worksheet, etc.) operates on a clean workbook.
+    Call show_case_instructions(True)
+    Call TimeMark("04b locate case sheet + show instructions")
+
+    ' Freeze each copied sheet's CURRENT effective font (name + size) as
+    ' direct cell formatting, and capture its CURRENT column widths in
+    ' points, before set_normal_style (the next pipeline stage) repoints the
+    ' workbook's shared "Normal" style to Aptos Narrow 11. Any cell here that
+    ' never had its own explicit font is currently inheriting from Normal,
+    ' and every column's ColumnWidth is denominated in Normal's character
+    ' metrics - so without this, both would silently reflow the moment
+    ' Normal changes, even though the on-screen appearance right now
+    ' (immediately after copy) is exactly right. Capturing worksheet OBJECT
+    ' references (not names/indices) so this survives the visibility restore
+    ' and junk-sheet cleanup below, and MakeCaseCopy's later same-workbook
+    ' .Copy of case_worksheet inherits both fixes for free.
+    Dim copiedSheets() As Worksheet
+    ReDim copiedSheets(1 To srcSheetCount)
+    Set gCaseSheets = New Collection
+    Set gCaseColWidths = New Collection
+    ' Prep's own columns are denominated in the OLD Normal font too, so capture
+    ' it alongside the copied sheets - otherwise set_normal_style leaves the
+    ' Prep sheet visibly shrunk once Normal becomes Aptos Narrow 11.
+    gCaseSheets.Add prep_worksheet
+    gCaseColWidths.Add CaptureColumnWidths(prep_worksheet)
+    For k = 1 To srcSheetCount
+        Set copiedSheets(k) = attempt_workbook.Sheets(destBase + k)
+        Call FreezeEffectiveFont(copiedSheets(k))
+        gCaseSheets.Add copiedSheets(k)
+        gCaseColWidths.Add CaptureColumnWidths(copiedSheets(k))
+    Next k
+
+    ' Adopt the case workbook's THEME COLORS (a separate mechanism from font
+    ' and column width, and unlike those, one we deliberately want to match
+    ' the case rather than the template - see AdoptCaseThemeColors). Must run
+    ' while case_workbook is still open, below.
+    Call AdoptCaseThemeColors
+
+    ' Move focus off the just-copied sheets so we can re-hide any of them
+    prep_worksheet.Activate
+
+    ' Restore each copied sheet's original visibility on the destination
+    For k = 1 To srcSheetCount
+        On Error Resume Next
+        attempt_workbook.Sheets(destBase + k).Visible = origVisibility(k)
+        On Error GoTo ErrorHandler
+    Next k
+
+    Call CloseCaseWorkbook
+    Call TimeMark("05 freeze fonts + theme + restore visibility")
+
+    ' Some files (several Web Practice ones) hold formulas with no stored results, so
+    ' game numbers such as =B46+1 read as blank until they are calculated.
+    For k = 1 To srcSheetCount
+        If Not copiedSheets(k) Is case_worksheet Then copiedSheets(k).Calculate
+    Next k
+    case_worksheet.Calculate
+    Call TimeMark("05b calculate the case sheets")
+    alerts_prev = Application.DisplayAlerts
+    Application.DisplayAlerts = False
+    Dim junk_i As Long
+    Dim junk_ws As Worksheet
+    Dim junk_orig_name As String
+    Dim junk_del_err As Long
+    For junk_i = attempt_workbook.Worksheets.count To 1 Step -1
+        Set junk_ws = attempt_workbook.Worksheets(junk_i)
+        If junk_ws.Visible = xlSheetVeryHidden And Left$(junk_ws.Name, 1) = "_" Then
+            ' Some add-in-injected sheets (Capital IQ, AlphaSense, etc.) carry
+            ' sheet protection or COM-add-in hooks that make .Delete raise
+            ' 1004. Treat junk-sheet removal as best-effort: try delete, then
+            ' try unprotect+delete, then fall back to rename + veryHidden so
+            ' the sheet can't shadow legitimate "_"-prefixed names downstream.
+            junk_orig_name = junk_ws.Name
+            On Error Resume Next
+            Err.Clear
+            junk_ws.Delete
+            junk_del_err = Err.Number
+            On Error GoTo ErrorHandler
+            If junk_del_err <> 0 Then
+                On Error Resume Next
+                junk_ws.Unprotect
+                Err.Clear
+                junk_ws.Delete
+                junk_del_err = Err.Number
+                On Error GoTo ErrorHandler
+            End If
+            If junk_del_err <> 0 Then
+                On Error Resume Next
+                junk_ws.Name = "_x_junk_" & junk_i
+                junk_ws.Visible = xlSheetVeryHidden
+                On Error GoTo ErrorHandler
+                Call LogError(junk_del_err, _
+                    "Could not delete add-in tracking sheet '" & junk_orig_name & _
+                    "' - renamed to '_x_junk_" & junk_i & "' and hidden instead.", _
+                    "import_case")
+            End If
+        End If
+    Next junk_i
+    Application.DisplayAlerts = alerts_prev
+
+    ' Remember the imported sheets' names in the case file's own order, minus
+    ' the case sheet itself, for order_worksheets at the end of the run. Looked
+    ' up through the sheet objects captured at copy time, so renames (the case
+    ' sheet -> "Case", duplicates -> "Name (2)") are seen; a sheet deleted above
+    ' as add-in junk raises on .Name and is simply skipped.
+    Set gSourceSheetNames = New Collection
+    Dim src_nm As String
+    For k = 1 To srcSheetCount
+        src_nm = ""
+        On Error Resume Next
+        src_nm = copiedSheets(k).Name
+        On Error GoTo ErrorHandler
+        If src_nm <> "" Then
+            If Not copiedSheets(k) Is case_worksheet Then gSourceSheetNames.Add src_nm
+        End If
+    Next k
+
+    ' The setup writes on the Case sheet. A password it cannot remove is logged here,
+    ' because every later stage would fail with a less helpful message.
+    If case_worksheet.ProtectContents Then
+        On Error Resume Next
+        case_worksheet.Unprotect ""
+        On Error GoTo ErrorHandler
+        If case_worksheet.ProtectContents Then Call LogError(0, "The Case sheet has a password, so nothing can be written on it.", "import_case")
+    End If
+    case_worksheet.Tab.Color = RGB(255, 0, 0)
+    Call TimeMark("06 junk-sheet cleanup")
+    Exit Sub
+
+ErrorHandler:
+    ' Re-raise so setup_workbook's top-level Cleanup restores ScreenUpdating,
+    ' Calculation and Events. Silent Resume Next here would leave Excel frozen.
+    Dim e_num As Long, e_desc As String
+    e_num = Err.Number: e_desc = Err.Description
+    ' Close the author's read-only copy before unwinding. Any failure between
+    ' Workbooks.Open and the normal close above would otherwise strand it on
+    ' screen, which is confusing and blocks a clean re-run.
+    Call CloseCaseWorkbook
+    Call LogError(e_num, e_desc, "import_case")
+    Err.Raise e_num, "import_case", e_desc
+
+
+End Sub
+
+' === Timing (diagnostics) ===================================================
+' Lightweight per-stage stopwatch. Reset at the start of a run, marked at each
+' stage boundary, and dumped to the ErrorLog sheet (columns F:H) at the end, so
+' a slow run can be diagnosed by unhiding ErrorLog and reading the breakdown.
+
+Private Sub TimeReset()
+    gTimeN = 0
+    gTimeStart = Timer
+    gTimePrev = gTimeStart
+End Sub
+
+' Record the seconds elapsed since the previous mark under `label`.
+Private Sub TimeMark(ByVal label As String)
+    Dim t As Double
+    t = Timer
+    If gTimeN < UBound(gTimeLabels) Then
+        gTimeN = gTimeN + 1
+        gTimeLabels(gTimeN) = label
+        ' Timer wraps to 0 at midnight; a negative delta means we crossed it -
+        ' record ~0 rather than a misleading huge value on an overnight run.
+        If t >= gTimePrev Then gTimeSecs(gTimeN) = t - gTimePrev
+    End If
+    gTimePrev = t
+End Sub
+
+' Dump the timing breakdown to ErrorLog columns F:H (Stage, Seconds, Cumulative)
+' with a TOTAL row. Written once, at the end of a run. Best-effort: never raises,
+' so a failure here can't derail cleanup.
+Private Sub WriteTimingLog()
+    On Error GoTo done
+    If gTimeN = 0 Then Exit Sub
+
+    Dim logSheet As Worksheet
+    Set logSheet = ErrorLogSheet()
+
+    logSheet.Range("F:H").ClearContents
+    logSheet.Range("F1:H1").Value = Array("Stage", "Seconds", "Cumulative")
+    logSheet.Range("F1:H1").Font.Bold = True
+
+    Dim i As Long, r As Long, cum As Double
+    r = 2
+    For i = 1 To gTimeN
+        cum = cum + gTimeSecs(i)
+        logSheet.Cells(r, "F").Value = gTimeLabels(i)
+        logSheet.Cells(r, "G").Value = Round(gTimeSecs(i), 2)
+        logSheet.Cells(r, "H").Value = Round(cum, 2)
+        r = r + 1
+    Next i
+    logSheet.Cells(r, "F").Value = "TOTAL (setup start -> end)"
+    logSheet.Cells(r, "G").Value = Round(Timer - gTimeStart, 2)
+    logSheet.Range(logSheet.Cells(r, "F"), logSheet.Cells(r, "G")).Font.Bold = True
+    logSheet.Columns("F:H").AutoFit
+
+done:
+End Sub
+
+' Returns the ErrorLog sheet, creating it (appended to the tab strip) if it
+' doesn't exist yet. Shared by WriteTimingLog and order_worksheets.
+Private Function ErrorLogSheet() As Worksheet
+    If SheetExists(ThisWorkbook, "ErrorLog") Then
+        Set ErrorLogSheet = ThisWorkbook.Sheets("ErrorLog")
+    Else
+        Set ErrorLogSheet = ThisWorkbook.Sheets.Add( _
+            After:=ThisWorkbook.Sheets(ThisWorkbook.Sheets.count))
+        ErrorLogSheet.Name = "ErrorLog"
+    End If
+End Function
+
+' Puts the tabs in their final order:
+'   Prep, Case, AG, Hints, then the author's other sheets in the case file's own
+'   order (hidden ones included, in place), then anything else that exists, then
+'   ErrorLog and _blocks (both hidden).
+' Prep has to be first: Python cells run sheet by sheet in tab order, and the kit
+' on Prep must run before the Case sheet uses it.
+' Robustness rules, learned the hard way:
+'   * Every sheet is found BY NAME. Nothing assumes a sheet sits at a given
+'     index, because add-ins and case authors leave hidden / very-hidden sheets
+'     in unpredictable places. Names that don't exist are skipped.
+'   * Excel's Move ignores hidden neighbours: a sheet moved Before:= a hidden
+'     sheet lands before the next VISIBLE one, and a very-hidden sheet can't be
+'     moved at all. So every sheet is made visible for the duration of the
+'     shuffle and each one's original visibility is restored afterwards -
+'     including on the error path, so a very-hidden add-in sheet can never be
+'     left showing.
+'   * Positions are checked against the desired list, so a sheet that's already
+'     in place isn't touched.
+' Runs with ScreenUpdating off (setup_workbook's Cleanup), so the brief unhide
+' is never painted. Creates the ErrorLog sheet if it doesn't exist yet so the
+' log has a slot to land in.
+Private Sub order_worksheets()
+    Dim wb As Workbook
+    Set wb = attempt_workbook
+    If wb Is Nothing Then Exit Sub
+    If wb.ProtectStructure Then Exit Sub
+
+    Dim dummy As Worksheet
+    Set dummy = ErrorLogSheet()
+
+    Dim desired As Collection
+    Set desired = New Collection
+    Dim seen As Object
+    Set seen = CreateObject("Scripting.Dictionary")
+    seen.CompareMode = vbTextCompare
+
+    Dim nm As Variant
+    For Each nm In Array("Prep", "Case", "AG", "Hints")
+        Call AddSheetIfExists(wb, CStr(nm), desired, seen)
+    Next nm
+    If Not gSourceSheetNames Is Nothing Then
+        For Each nm In gSourceSheetNames
+            Call AddSheetIfExists(wb, CStr(nm), desired, seen)
+        Next nm
+    End If
+    Dim sh As Object
+    For Each sh In wb.Sheets               ' leftovers keep their current relative order
+        If sh.Name <> "ErrorLog" And sh.Name <> "_blocks" Then Call AddSheetIfExists(wb, sh.Name, desired, seen)
+    Next sh
+    Call AddSheetIfExists(wb, "ErrorLog", desired, seen)
+    Call AddSheetIfExists(wb, "_blocks", desired, seen)
+
+    ' Unhide everything (remembering what to restore), shuffle, restore.
+    Dim vis As Object
+    Set vis = CreateObject("Scripting.Dictionary")
+    For Each sh In wb.Sheets
+        vis(sh.Name) = sh.Visible
+    Next sh
+
+    On Error GoTo RestoreVis
+    For Each sh In wb.Sheets
+        If sh.Visible <> xlSheetVisible Then sh.Visible = xlSheetVisible
+    Next sh
+
+    Dim pos As Long
+    For pos = 1 To desired.count
+        Set sh = wb.Sheets(desired(pos))
+        If sh.Index <> pos Then sh.Move Before:=wb.Sheets(pos)
+    Next pos
+
+RestoreVis:
+    Dim e_num As Long, e_desc As String
+    e_num = Err.Number: e_desc = Err.Description
+    On Error Resume Next
+    For Each sh In wb.Sheets
+        If vis.Exists(sh.Name) Then
+            If sh.Visible <> vis(sh.Name) Then sh.Visible = vis(sh.Name)
+        End If
+    Next sh
+    If e_num <> 0 Then Call LogError(e_num, e_desc, "order_worksheets")
+    On Error GoTo 0
+End Sub
+
+' Appends nm to desired if a sheet (worksheet or chart sheet) of that name exists
+' and hasn't been listed yet.
+Private Sub AddSheetIfExists(ByVal wb As Workbook, ByVal nm As String, _
+                             ByVal desired As Collection, ByVal seen As Object)
+    If seen.Exists(nm) Then Exit Sub
+    Dim sh As Object
+    On Error Resume Next
+    Set sh = wb.Sheets(nm)
+    On Error GoTo 0
+    If sh Is Nothing Then Exit Sub
+    desired.Add nm
+    seen(nm) = True
+End Sub
+
+' Freezes every cell's CURRENT effective font (Name + Size) in ws.UsedRange as
+' direct formatting, so a later change to the workbook's shared "Normal" style
+' (see set_normal_style) can't alter how this sheet displays. Reading a Font
+' property back always returns the cell's true on-screen font, whether it
+' came from direct formatting or from inheriting the Normal style -
+' re-assigning that same value makes it direct without changing anything
+' visually. The work is done per property (Name, then Size) by FreezeFontProp,
+' which pins a whole block in one call when the block is uniform and otherwise
+' halves it and recurses - so a case sheet resolves into a few thousand block
+' writes instead of one write per cell. On the Elections case (Case 209x107 +
+' hidden Answers 209x221, header sizes mixed into most rows) that took stage
+' 05 from 21 s to under 3 s with identical results.
+Private Sub FreezeEffectiveFont(ByVal ws As Worksheet)
+    On Error Resume Next
+    Dim used As Range
+    Set used = ws.UsedRange
+    If used Is Nothing Then Exit Sub
+
+    ' UsedRange is often far larger than the real content - stray formatting in
+    ' distant columns is common (e.g. a 188-column UsedRange whose content stops
+    ' at column V). Pinning fonts across tens of thousands of EMPTY cells is what
+    ' made this the slowest stage of setup (~10s on a case sheet). An empty cell
+    ' has no glyph, so its font is irrelevant to how the sheet looks after the
+    ' Normal-style change - restrict the work to the true content box. Find with
+    ' LookIn:=xlFormulas locates the last row/column holding an actual value or
+    ' formula, ignoring empty-but-formatted cells, and cuts the cell count ~10x.
+    Dim lastR As Range, lastC As Range
+    Set lastR = ws.Cells.Find(What:="*", After:=ws.Cells(1, 1), _
+        LookIn:=xlFormulas, SearchOrder:=xlByRows, SearchDirection:=xlPrevious)
+    Set lastC = ws.Cells.Find(What:="*", After:=ws.Cells(1, 1), _
+        LookIn:=xlFormulas, SearchOrder:=xlByColumns, SearchDirection:=xlPrevious)
+    If lastR Is Nothing Or lastC Is Nothing Then Exit Sub   ' no content at all
+
+    Dim box As Range
+    Set box = ws.Range(ws.Cells(1, 1), ws.Cells(lastR.Row, lastC.Column))
+
+    ' A tall sheet is a list, and a list keeps one font down each column. Halving it by
+    ' rows first visits thousands of small blocks (Wabble's 26,000 words: 13 s).
+    Dim c As Long
+    If box.Rows.Count > 300 Then
+        For c = 1 To box.Columns.Count
+            Call FreezeFontProp(box.Columns(c), True)
+            Call FreezeFontProp(box.Columns(c), False)
+        Next c
+    Else
+        Call FreezeFontProp(box, True)     ' font names
+        Call FreezeFontProp(box, False)    ' font sizes
+    End If
+    On Error GoTo 0
+End Sub
+
+' Makes one font property (Name when doName, else Size) explicit on every cell
+' of rng, touching as few ranges as possible. Range.Font.Name / .Size return
+' the shared value when the whole block agrees and Null when it doesn't, so:
+' uniform block -> one read + one write pins every cell in it; mixed block ->
+' split in half along its longer side and recurse. Headers, tables and body
+' text form rectangular regions, which is why this converges fast. A single
+' cell that is still Null holds rich text with mixed fonts inside it; it is
+' left alone (the old per-cell loop skipped it too, via the error it raised).
+' Name and Size are handled separately because they are mixed in different
+' places - on a typical case sheet the name is uniform across whole regions
+' even where the size is not.
+Private Sub FreezeFontProp(ByVal rng As Range, ByVal doName As Boolean)
+    Dim v As Variant
+    If doName Then v = rng.Font.Name Else v = rng.Font.Size
+    If Not IsNull(v) Then
+        If doName Then rng.Font.Name = v Else rng.Font.Size = v
+        Exit Sub
+    End If
+    Dim nr As Long, nc As Long
+    nr = rng.Rows.count: nc = rng.Columns.count
+    If nr * nc <= 1 Then Exit Sub
+    Dim half As Long
+    If nr >= nc Then
+        half = nr \ 2
+        Call FreezeFontProp(rng.Resize(half, nc), doName)
+        Call FreezeFontProp(rng.Offset(half, 0).Resize(nr - half, nc), doName)
+    Else
+        half = nc \ 2
+        Call FreezeFontProp(rng.Resize(nr, half), doName)
+        Call FreezeFontProp(rng.Offset(0, half).Resize(nr, nc - half), doName)
+    End If
+End Sub
+
+' Reads each column's CURRENT rendered width in points (an absolute, font-
+' independent unit) up to the sheet's last used column. Called right after
+' import_case copies a sheet in, before set_normal_style changes the
+' workbook's Normal font, while these widths still reflect the source case
+' workbook's intended layout. set_normal_style converts them back into
+' ColumnWidth "characters" once the new Normal font is in effect.
+Private Function CaptureColumnWidths(ByVal ws As Worksheet) As Variant
+    Dim lastCol As Long
+    lastCol = GetLastUsedCol(ws)
+    If lastCol < 1 Then lastCol = 1
+    Dim widths() As Double
+    ReDim widths(1 To lastCol)
+    Dim i As Long
+    For i = 1 To lastCol
+        widths(i) = ws.Columns(i).Width
+    Next i
+    CaptureColumnWidths = widths
+End Function
+
+' Puts the Case sheet on screen scrolled so its "Instructions" header sits at
+' the top of the window - the general instructions are the first thing worth
+' reading, and setup is otherwise dead time. Called twice:
+'   paint_now = True  - early in import_case, right after the case sheet is
+'                       identified: briefly turns ScreenUpdating on so Excel
+'                       paints this view, then turns it off again. Nothing
+'                       else repaints until setup ends, so the instructions
+'                       stay on screen for the whole build.
+'   paint_now = False - at the very end (setup_workbook's Cleanup), to leave
+'                       the operator on the same view; Cleanup turns
+'                       ScreenUpdating on right after, which paints it.
+' The header is looked up by value in column B ("Instructions" exactly, then
+' any cell containing it); if there is none the sheet is shown from row 1.
+' Best-effort: never raises.
+Private Sub show_case_instructions(ByVal paint_now As Boolean)
+    On Error Resume Next
+    If case_worksheet Is Nothing Then Exit Sub
+
+    Dim hit As Range
+    Dim top_row As Long
+    top_row = 1
+    Set hit = case_worksheet.Columns("B").Find(What:="Instructions", LookIn:=xlValues, _
+        LookAt:=xlWhole, SearchOrder:=xlByRows, MatchCase:=False)
+    If hit Is Nothing Then
+        Set hit = case_worksheet.Columns("B").Find(What:="Instructions", LookIn:=xlValues, _
+            LookAt:=xlPart, SearchOrder:=xlByRows, MatchCase:=False)
+    End If
+    If Not hit Is Nothing Then top_row = hit.Row
+
+    ' The read-only case workbook may still be open and active at this point;
+    ' make sure it is the attempt workbook's window we scroll and paint.
+    attempt_workbook.Activate
+    case_worksheet.Activate
+    With ActiveWindow
+        .ScrollColumn = 1
+        .ScrollRow = top_row
+    End With
+    If paint_now Then
+        Application.ScreenUpdating = True
+        DoEvents
+        Application.ScreenUpdating = False
+    End If
+    On Error GoTo 0
+End Sub
+
+' Adopts the case workbook's THEME COLORS (Dark1/Light1, Dark2/Light2,
+' Accent1-6, Hyperlink, FollowedHyperlink) so puzzle content that uses a
+' Theme Color fill (as opposed to a literal RGB fill) renders with the color
+' the case author actually intended - e.g. "find the green squares" needs
+' the squares to actually BE green, not whatever THIS template's own accent
+' palette happens to map that slot to. A workbook's Theme is a single shared
+' object, same as Styles("Normal"), so a mismatch here silently recolors any
+' theme-referenced cell/shape the moment it's copied into a workbook with a
+' different palette. Unlike the font/width fixes above, this deliberately
+' ADOPTS the case's colors instead of preserving the template's - matching
+' the case author's written directions is the whole point. Must run while
+' case_workbook is still open (it's Closed shortly after this is called).
+Private Sub AdoptCaseThemeColors()
+    On Error Resume Next
+    Dim i As Long
+    For i = 1 To 12   ' Dark1, Light1, Dark2, Light2, Accent1-6, Hyperlink, FollowedHyperlink
+        attempt_workbook.Theme.ThemeColorScheme.Colors(i) = case_workbook.Theme.ThemeColorScheme.Colors(i)
+    Next i
+    On Error GoTo 0
+End Sub
+
+' === Classify Rows Subroutine ===
+' Parse case workbook and classify which rows are questions, instructions etc...
+Private Sub classify_rows()
+    On Error GoTo ErrorHandler
+    Dim i As Long, header_count As Long
+    Dim colB As String, colDStr As String, colE As String, colD As Variant
+    Dim fB As String, fD As String, fE As String, bLen As Long, eLen As Long, bIsText As Boolean
+    
+    On Error GoTo ErrorHandler
+    
+    Set case_copy = MakeCaseCopy(attempt_workbook, case_worksheet)
+
+    case_copy.Cells.UnMerge
+    ' Clear any pre-existing content and conditional formatting in col A before
+    ' we start writing row classifications into it. Some authors put text in
+    ' col A of their Case sheet (sidebars, notes, column headers) which would
+    ' otherwise collide with our classification labels and mislead the
+    ' downstream pattern matching.
+    case_copy.Columns("A").ClearContents
+    On Error Resume Next
+    case_copy.Columns("A").FormatConditions.Delete
+    On Error GoTo ErrorHandler
+    case_copy.Columns("A").ColumnWidth = 8.14
+    
+    last_row_case = GetLastUsedRow(case_copy)
+    last_col_case = GetLastUsedCol(case_copy)
+
+    ' Pre-flight: case files in competition often contain author formulas
+    ' that reference user-defined lambdas not present in our template, so
+    ' they surface as #NAME? / #VALUE! cells. Log a single notice to
+    ' ErrorLog if any are present, so the operator can tell at a glance
+    ' whether errored cells played a role in any later anomaly. The
+    ' SanitizeRow call inside the per-row loop below ensures the
+    ' classification logic itself can't be derailed by them.
+    Dim err_count As Long
+    err_count = CountErrorCells(case_copy)
+    If err_count > 0 Then
+        Call LogError(0, "Pre-flight: " & err_count & _
+                      " error cell(s) found in case sheet; will be treated as empty.", _
+                      "classify_rows")
+    End If
+
+    ' row_blank(i): the row holds nothing but empties / "" / whitespace. Such rows are
+    ' labelled like any other but the header
+    ' lookahead and the shape fallback below step over them.
+    Dim rowValues As Variant, row_blank() As Boolean, ex_by_shape() As Boolean
+    ReDim row_blank(1 To last_row_case)
+    ReDim ex_by_shape(1 To last_row_case)
+    For i = 1 To last_row_case
+        rowValues = case_copy.Range(case_copy.Cells(i, 1), case_copy.Cells(i, last_col_case)).Value
+        row_blank(i) = RowIsBlank(rowValues)
+        ' Convert any error variants to "" so the string/numeric ops below
+        ' don't throw Err 13 (Type mismatch) on rows that contain #VALUE!,
+        ' #NAME?, etc.
+        Call SanitizeRow(rowValues)
+        colB = LCase(CStr(rowValues(1, 2)))
+        colD = rowValues(1, 4)
+        colDStr = LCase(CStr(rowValues(1, 4)))
+        colE = LCase(CStr(rowValues(1, 5)))
+        fB = FoldText(colB): fD = FoldText(colDStr): fE = FoldText(colE)
+        bLen = Len(Trim$(colB)): eLen = Len(Trim$(colE))
+        bIsText = (bLen > 0) And Not IsNumeric(rowValues(1, 2))
+
+        Select Case True
+            Case InStr(colB, "level code") > 0
+                case_copy.Cells(i, 1).Value = "Level Code"
+            Case Application.WorksheetFunction.CountA(Application.Index(rowValues, 1, 0)) = 0
+                case_copy.Cells(i, 1).Value = "Spacing Row"
+            Case IsHeaderRow(fB, fD, fE)
+                case_copy.Cells(i, 1).Value = "Header"
+            Case IsNumeric(colD) And colD <> 0 And HasAnyWord(fB, BONUS_WORDS)
+                case_copy.Cells(i, 1).Value = "Bonus Question"
+            ' A real example row has an actual numeric 0 in Points (col D). Require
+            ' col D to be non-blank first: a blank cell is Empty, and VBA treats
+            ' IsNumeric(Empty) as True with Empty = 0 also True, so a prose line like
+            ' "Example4:" (blank D) would otherwise false-match as an example row and
+            ' prop up a phantom level header via the cross-validation below.
+            Case Len(Trim$(colDStr)) > 0 And IsNumeric(colD) And colD = 0 And HasAnyWord(fB, EXAMPLE_WORDS)
+                case_copy.Cells(i, 1).Value = "Example Question"
+            ' Example by SHAPE rather than wording: an explicit 0 in Points, a short text
+            ' label in col B and a worked answer in col E. Catches misspellings and other
+            ' languages ("Exanple1" in Case 11, "Exemplo1").
+            Case Len(Trim$(colDStr)) > 0 And IsNumeric(colD) And colD = 0 And bIsText And bLen <= 20 And eLen > 0
+                case_copy.Cells(i, 1).Value = "Example Question"
+                ex_by_shape(i) = True
+            ' Example by wording with the 0 left out of Points, but with its answer shown.
+            Case Len(Trim$(colDStr)) = 0 And HasAnyWord(fB, EXAMPLE_WORDS) And bLen <= 20 And eLen > 0
+                case_copy.Cells(i, 1).Value = "Example Question"
+                ex_by_shape(i) = True
+            Case IsNumeric(rowValues(1, 2)) And rowValues(1, 2) <> 0 And IsNumeric(colD) And colD <> 0
+                case_copy.Cells(i, 1).Value = "Level Question"
+            'instruction is default classificaiton if none of the other criteria are met
+            Case Else
+                case_copy.Cells(i, 1).Value = "Instructions"
+        End Select
+    Next i
+
+    ' --- Validate the Example rows found by shape ---
+    ' A real example sits at the TOP of its block: the next non-blank row below it is a
+    ' question (or another example). A "Level Total" row at the bottom of a block also
+    ' has 0 points, a short label and a value in E, so demote shape matches that are not
+    ' followed by a question row.
+    Dim nxt As Long, nxtClass As String
+    For i = 1 To last_row_case
+        If ex_by_shape(i) Then
+            nxt = i + 1
+            Do While nxt <= last_row_case
+                If Not row_blank(nxt) Then Exit Do
+                nxt = nxt + 1
+            Loop
+            nxtClass = ""
+            If nxt <= last_row_case Then nxtClass = CStr(case_copy.Cells(nxt, 1).Value)
+            If nxtClass <> "Level Question" And nxtClass <> "Example Question" And nxtClass <> "Bonus Question" Then
+                case_copy.Cells(i, 1).Value = "Instructions"
+            End If
+        End If
+    Next i
+
+    ' --- Cross-validate each Header row ---
+    ' A genuine header is always followed within a short window by a Bonus,
+    ' Example, or Level Question row. A row that merely mentions "points" and
+    ' "answer" in an instructions paragraph would be a false positive. Demote
+    ' any Header that isn't backed up by at least one question row within the
+    ' lookahead window; this prevents phantom levels.
+    Const HEADER_LOOKAHEAD As Long = 15
+    Dim j As Long, look_end As Long, has_followup As Boolean
+    Dim nextClass As String
+    For i = 1 To last_row_case
+        If case_copy.Cells(i, 1).Value = "Header" Then
+            has_followup = False
+            ' The window counts non-blank rows only, so a run of blank rows
+            ' under a header cannot push its questions out of reach.
+            look_end = HEADER_LOOKAHEAD
+            j = i + 1
+            Do While j <= last_row_case And look_end > 0
+                nextClass = CStr(case_copy.Cells(j, 1).Value)
+                If nextClass = "Bonus Question" Or _
+                   nextClass = "Level Question" Or _
+                   nextClass = "Example Question" Then
+                    has_followup = True
+                    Exit Do
+                End If
+                ' Another header in the window means no questions live between
+                ' them -- this one is suspicious.
+                If nextClass = "Header" Then Exit Do
+                If Not row_blank(j) Then look_end = look_end - 1
+                j = j + 1
+            Loop
+            If Not has_followup Then
+                case_copy.Cells(i, 1).Value = "Instructions"
+            End If
+        End If
+    Next i
+
+
+    ' --- Structural fallback for headers the keyword lists do not know ---
+    ' A question block always sits directly under its table header. If the nearest
+    ' non-blank row above the first row of a block is still "Instructions" but is
+    ' shaped like a header (short text in B and D and at least one more short text
+    ' cell in B..E, nothing numeric in B), promote it to Header. A block that already
+    ' has a recognised Header further up (notes in between) is left alone, and so is
+    ' a block that follows straight on from other question rows.
+    Dim above As Long, probe As Long, probeClass As String, promoted As Long, cls As String
+    promoted = 0
+    For i = 2 To last_row_case
+        cls = CStr(case_copy.Cells(i, 1).Value)
+        If cls = "Level Question" Or cls = "Example Question" Or cls = "Bonus Question" Then
+            above = i - 1
+            Do While above >= 1
+                If Not row_blank(above) Then Exit Do
+                above = above - 1
+            Loop
+            If above >= 1 Then
+                If CStr(case_copy.Cells(above, 1).Value) = "Instructions" Then
+                    probeClass = ""
+                    For probe = above - 1 To 1 Step -1
+                        probeClass = CStr(case_copy.Cells(probe, 1).Value)
+                        If probeClass = "Header" Or probeClass = "Level Code" Or _
+                           probeClass = "Level Question" Or probeClass = "Example Question" Or _
+                           probeClass = "Bonus Question" Then Exit For
+                        probeClass = ""
+                    Next probe
+                    If probeClass <> "Header" Then
+                        If LooksLikeHeaderRow(case_copy, above) And BlockIsLevelSized(case_copy, i, last_row_case, row_blank) Then
+                            case_copy.Cells(above, 1).Value = "Header"
+                            promoted = promoted + 1
+                        End If
+                    End If
+                End If
+            End If
+        End If
+    Next i
+    If promoted > 0 Then
+        Call LogError(0, promoted & " table header row(s) recognised by shape rather than wording " & _
+                      "(header text not in the keyword lists).", "classify_rows")
+    End If
+
+    ' Collect the headers in sheet order; which of them is the bonus header (if any)
+    ' and which level each one starts is decided from the rows beneath them below.
+    ReDim header_row_numbers(1 To last_row_case)
+    header_count = 0
+    For i = 1 To last_row_case
+        If case_copy.Cells(i, 1).Value = "Header" Then
+            header_count = header_count + 1
+            header_row_numbers(header_count) = i
+        End If
+    Next i
+    If header_count = 0 Then
+        number_of_levels = 0
+        Call LogError(0, "No table header rows recognised on the Case sheet (expected rows like " & _
+                      "'Game # | Level | Points | Answer' above each block of questions); " & _
+                      "no level cells can be written.", "classify_rows")
+        Exit Sub
+    End If
+    ReDim Preserve header_row_numbers(1 To header_count)
+
+    ' ---- Label each header from the rows BENEATH it, not from its position ----------
+    ' A header followed only by Bonus Question rows is the Bonus Header. Otherwise its
+    ' level number is read from the Level column (col C) of the Level Question rows
+    ' under it; if that column is not a clean ascending integer the header is numbered
+    ' "one more than the previous level". This replaces the old rule "if the case has
+    ' bonus questions, the FIRST header is the bonus header", which shifted every level
+    ' by one whenever the bonus table's header was not recognised (Case 11:
+    ' "Question # | Reference | Pontos | Answer").
+    Dim hdr_level() As Long                 ' per header: 0 = bonus header, N = Level N
+    ReDim hdr_level(1 To IIf(header_count > 0, header_count, 1))
+    Dim h As Long, scan_end As Long, j2 As Long
+    Dim n_bonus As Long, lvl_from_data As Long, prev_level As Long
+    prev_level = 0
+    For h = 1 To header_count
+        If h < header_count Then scan_end = header_row_numbers(h + 1) - 1 Else scan_end = last_row_case
+        n_bonus = 0: lvl_from_data = 0
+        For j2 = header_row_numbers(h) + 1 To scan_end
+            cls = CStr(case_copy.Cells(j2, 1).Value)
+            If cls = "Bonus Question" Then n_bonus = n_bonus + 1
+            If cls = "Level Question" And lvl_from_data = 0 Then
+                lvl_from_data = LevelNumberOf(case_copy.Cells(j2, 3).Value)
+            End If
+        Next j2
+        If n_bonus > 0 And lvl_from_data = 0 Then
+            hdr_level(h) = 0
+        ElseIf lvl_from_data > prev_level Then
+            hdr_level(h) = lvl_from_data
+            prev_level = lvl_from_data
+        Else
+            hdr_level(h) = prev_level + 1
+            prev_level = hdr_level(h)
+        End If
+    Next h
+    ' Downstream code walks levels 1..number_of_levels, so the level numbers must be
+    ' exactly 1..k. If the data gave a gap (e.g. 1, 2, 4) fall back to numbering the
+    ' level headers in order.
+    Dim k_levels As Long, contiguous As Boolean
+    k_levels = 0
+    For h = 1 To header_count
+        If hdr_level(h) > 0 Then k_levels = k_levels + 1
+    Next h
+    contiguous = True
+    Dim seen_level As Long
+    seen_level = 0
+    For h = 1 To header_count
+        If hdr_level(h) > 0 Then
+            seen_level = seen_level + 1
+            If hdr_level(h) <> seen_level Then contiguous = False
+        End If
+    Next h
+    If Not contiguous Then
+        seen_level = 0
+        For h = 1 To header_count
+            If hdr_level(h) > 0 Then seen_level = seen_level + 1: hdr_level(h) = seen_level
+        Next h
+        Call LogError(0, "Level column values were not a clean 1..N sequence; level headers numbered in order of appearance instead.", "classify_rows")
+    End If
+    number_of_levels = k_levels
+    For h = 1 To header_count
+        If hdr_level(h) = 0 Then
+            case_copy.Cells(header_row_numbers(h), 1).Value = "Bonus Header"
+        Else
+            case_copy.Cells(header_row_numbers(h), 1).Value = "Level " & hdr_level(h) & " Header"
+        End If
+    Next h
+
+    ' Instructions belong to the NEXT header below them: text above the bonus header is
+    ' general, text above a level header introduces that level. Rows after the last
+    ' header keep the plain "Instructions" label (unchanged behaviour).
+    Dim next_h As Long
+    For i = 1 To last_row_case
+        If case_copy.Cells(i, 1).Value = "Instructions" Then
+            next_h = 0
+            For h = 1 To header_count
+                If header_row_numbers(h) > i Then next_h = h: Exit For
+            Next h
+            If next_h > 0 Then
+                If hdr_level(next_h) = 0 Then
+                    case_copy.Cells(i, 1).Value = "General Instructions"
+                Else
+                    case_copy.Cells(i, 1).Value = "Level " & hdr_level(next_h) & " Instructions"
+                End If
+            End If
+        End If
+    Next i
+
+    ' Question rows take the level of the most recent header above them.
+    Dim cur_level As Long
+    cur_level = 0: h = 0
+    For i = 1 To last_row_case
+        If h < header_count Then
+            If i = header_row_numbers(h + 1) Then h = h + 1: cur_level = hdr_level(h)
+        End If
+        Select Case case_copy.Cells(i, 1).Value
+            Case "Example Question", "Level Question"
+                If cur_level >= 1 Then case_copy.Cells(i, 1).Value = "Level " & cur_level & " " & case_copy.Cells(i, 1).Value
+        End Select
+    Next i
+
+    Exit Sub
+    
+ErrorHandler:
+    Dim e_num As Long, e_desc As String
+    e_num = Err.Number: e_desc = Err.Description
+    Call LogError(e_num, e_desc, "classify_rows")
+    Err.Raise e_num, "classify_rows", e_desc
+    
+    
+End Sub
+
+' === AG: every game on one sheet ==============================================
+' One row per game, with its answer looked up from Case column E.
+Private Sub create_all_games_worksheet()
+    On Error GoTo ErrorHandler
+
+    ' Precondition: case_copy is set by classify_rows. If classify_rows
+    ' died before assigning it, bail cleanly rather than crashing with
+    ' Err 424 (Object required) when we try to use case_copy below.
+    If case_copy Is Nothing Then
+        Call LogError(0, _
+            "Skipped: case_copy is Nothing; classify_rows did not complete.", _
+            "create_all_games_worksheet")
+        Exit Sub
+    End If
+
+    Dim wsAG As Worksheet
+    Dim lastRowAG As Long, lastColAG As Long
+    Dim rng As Range
+
+    Dim firstRowByLevel() As Long
+    Dim lastRowByLevel() As Long
+    Dim gameToLevel As Object
+
+    Dim i As Long, r As Long
+    Dim lbl As String, lvl As Long, p1 As Long, p2 As Long, numTxt As String
+    Dim gameName As String
+    Dim topRow As Long, botRow As Long
+    Dim f As String
+    Dim caseName As String
+
+    ' A model file that already holds an AG sheet is being rebuilt
+    If SheetExists(attempt_workbook, "AG") Then attempt_workbook.Worksheets("AG").Delete
+
+    ' Copy case_copy to AG
+    ' Right after case_copy, which is visible. After the last tab would go wrong when
+    ' that tab is hidden (Answers, in a Hidden Feedback file): the copy lands before it.
+    case_copy.Copy After:=case_copy
+    Set all_games_worksheet = attempt_workbook.Sheets(case_copy.Index + 1)
+    all_games_worksheet.Name = "AG"
+    Set wsAG = all_games_worksheet
+
+    ' Values in place of formulas: Axel the Elf numbers its games =B57+1, which turns
+    ' into #REF! once the rows between the levels are deleted.
+    wsAG.UsedRange.Copy
+    wsAG.UsedRange.PasteSpecial Paste:=xlPasteValues
+    Application.CutCopyMode = False
+
+    ' Prepare a view of AG's used range
+    lastRowAG = wsAG.Cells(wsAG.Rows.count, 1).End(xlUp).Row
+    lastColAG = wsAG.Cells(1, wsAG.Columns.count).End(xlToLeft).Column
+    Set rng = wsAG.Range(wsAG.Cells(1, 1), wsAG.Cells(lastRowAG, lastColAG))
+
+    ' Keep only rows whose classification (col A) is a "... Level Question"; delete
+    ' every other (non-game) row. Deterministic bottom-up loop rather than an
+    ' AutoFilter + SpecialCells(xlCellTypeVisible).Delete, which could silently no-op
+    ' on some cases (a fragmented visible range or filter state carried over on the
+    ' copied sheet under On Error Resume Next) and leave non-game rows in AG.
+    Dim rDel As Long
+    For rDel = lastRowAG To 1 Step -1
+        If InStr(1, CStr(wsAG.Cells(rDel, 1).Value), "Level Question", vbTextCompare) = 0 Then
+            wsAG.Rows(rDel).Delete
+        End If
+    Next rDel
+
+    ' Recompute last row after deletions
+    lastRowAG = wsAG.Cells(wsAG.Rows.count, 1).End(xlUp).Row
+
+    ' Remove label column so Column A holds the game name
+    wsAG.Columns(1).Delete
+
+    ' Remove pictures copied over with the sheet (if any)
+    On Error Resume Next
+    wsAG.Pictures.Delete
+    On Error GoTo ErrorHandler
+
+    ' -------------------------------------------------------------------------
+    ' Build level ? [firstRow, lastRow] bounds and gameName ? level map (from case_copy)
+    ' -------------------------------------------------------------------------
+    ReDim firstRowByLevel(1 To number_of_levels)
+    ReDim lastRowByLevel(1 To number_of_levels)
+    Set gameToLevel = CreateObject("Scripting.Dictionary")
+
+    For i = 1 To last_row_case
+        lbl = CStr(case_copy.Cells(i, 1).Value)
+
+        ' Identify "Level X Level Question" and parse X
+        If InStr(1, lbl, "Level ", vbTextCompare) > 0 And _
+           InStr(1, lbl, " Level Question", vbTextCompare) > 0 Then
+
+            p1 = InStr(1, lbl, "Level ", vbTextCompare)                  ' start of "Level "
+            p2 = InStr(p1 + 6, lbl, " Level Question", vbTextCompare)    ' start of " Level Question"
+            If p1 > 0 And p2 > p1 Then
+                numTxt = Mid$(lbl, p1 + 6, p2 - (p1 + 6))                ' numeric portion between markers
+                If IsNumeric(numTxt) Then
+                    lvl = CLng(numTxt)
+                    If lvl >= 1 And lvl <= number_of_levels Then
+                        If firstRowByLevel(lvl) = 0 Then firstRowByLevel(lvl) = i
+                        lastRowByLevel(lvl) = i
+
+                        ' Map game name in Column B to its level
+                        gameName = CStr(case_copy.Cells(i, 2).Value)
+                        If Len(gameName) > 0 Then
+                            If Not gameToLevel.Exists(gameName) Then
+                                gameToLevel.Add gameName, lvl
+                            End If
+                        End If
+                    End If
+                End If
+            End If
+        End If
+    Next i
+
+    ' -------------------------------------------------------------------------
+    ' Write the answer formula into AG Column D using precomputed row spans
+    ' -------------------------------------------------------------------------
+    caseName = case_worksheet.Name
+
+    For r = 1 To lastRowAG
+        gameName = CStr(wsAG.Cells(r, 1).Value) ' AG Column A = game name
+
+        If Len(gameName) > 0 And gameToLevel.Exists(gameName) Then
+            lvl = CLng(gameToLevel(gameName))
+            topRow = firstRowByLevel(lvl)
+            botRow = lastRowByLevel(lvl)
+
+            If topRow > 0 And botRow >= topRow Then
+                ' D(r): answer lookup limited to Case!B[topRow:botRow] ? Case!E[topRow:botRow]
+                f = "=LET(ans," & _
+                    "XLOOKUP(A" & r & "," & _
+                    "'" & caseName & "'!B$" & topRow & ":B$" & botRow & "," & _
+                    "'" & caseName & "'!E$" & topRow & ":E$" & botRow & ","""")," & _
+                    "IF(ans="""","""",ans))"
+                wsAG.Cells(r, 4).Formula2 = f
+            Else
+                wsAG.Cells(r, 4).Value = ""   ' No valid span for this level
+            End If
+        Else
+            wsAG.Cells(r, 4).Value = ""       ' Game not mapped to a level
+        End If
+    Next r
+    
+    'clear column E which should just be checks and Xs
+    all_games_worksheet.Columns("E").ClearContents
+    
+    ' Work within the used range of the sheet
+    Set rng = wsAG.UsedRange
+    
+    For r = rng.Row To rng.Row + rng.Rows.count - 1
+        With wsAG
+            ' Check if column B has a value and column A is empty
+            If Len(Trim(.Cells(r, 2).Value)) > 0 And Len(Trim(.Cells(r, 1).Value)) = 0 Then
+                .Cells(r, 1).Value = r
+            End If
+        End With
+    Next r
+    
+    Exit Sub
+    
+ErrorHandler:
+    Dim e_num As Long, e_desc As String
+    e_num = Err.Number: e_desc = Err.Description
+    Call LogError(e_num, e_desc, "create_all_games_worksheet")
+    Err.Raise e_num, "create_all_games_worksheet", e_desc
+
+
+End Sub
+
+' === Hints: the author's hints with my answers checked against them ============
+Private Sub create_hints_sheet()
+    On Error GoTo ErrorHandler
+    
+    Dim wsHints As Worksheet
+    Dim wsAG As Worksheet
+    Dim lastHintRow As Long
+    Dim safe_last_row As Long
+    
+    ' Ensure we have a valid last row for the Case sheet lookup
+    If last_row_case > 0 Then
+        safe_last_row = last_row_case
+    Else
+        safe_last_row = 1000
+    End If
+    
+    ' Delete old Hints sheet if it exists
+    On Error Resume Next
+    attempt_workbook.Worksheets("Hints").Delete
+    On Error GoTo ErrorHandler
+    
+    ' Add new sheet at the end
+    Set wsHints = attempt_workbook.Worksheets.Add(After:=attempt_workbook.Sheets(attempt_workbook.Sheets.count))
+    wsHints.Name = "Hints"
+    
+    ' Match AG tab color
+    On Error Resume Next
+    Set wsAG = attempt_workbook.Worksheets("AG")
+    If Not wsAG Is Nothing Then
+        wsHints.Tab.Color = wsAG.Tab.Color
+    End If
+    On Error GoTo ErrorHandler
+    
+    ' Turn off gridlines
+    wsHints.Activate
+    ActiveWindow.DisplayGridlines = False
+    
+    ' Setup Headers
+    wsHints.Range("A1:F1").Value = Array("Hint", "Game Number", "Lower Bound", "Upper Bound", "My Answer", "Correct?")
+    
+    ' Format Headers
+    With wsHints.Range("A1:F1")
+        .Interior.Color = RGB(34, 139, 34) ' Dark Green
+        .Font.Color = vbWhite
+        .Font.Bold = True
+        .HorizontalAlignment = xlLeft
+        .VerticalAlignment = xlBottom
+        .WrapText = True
+    End With
+    
+    ' Set Column Widths
+    wsHints.Columns("A").ColumnWidth = 70.5
+    wsHints.Columns("B").ColumnWidth = 12
+    wsHints.Columns("C").ColumnWidth = 12
+    wsHints.Columns("D").ColumnWidth = 12
+    wsHints.Columns("E").ColumnWidth = 12
+    wsHints.Columns("F").ColumnWidth = 10
+    
+    ' Base alignment for all columns
+    With wsHints.Columns("A:F")
+        .HorizontalAlignment = xlLeft
+        .VerticalAlignment = xlBottom
+    End With
+    
+    ' Insert Spilling FILTER formula in A2
+    ' (Assumes Case information is in column C)
+    wsHints.Range("A2").Formula2 = "=FILTER(Case!$C$1:$C$" & safe_last_row & ", ISNUMBER(SEARCH(""Hint"", Case!$C$1:$C$" & safe_last_row & ")), ""No hints found"")"
+    
+    ' Calculate this sheet so the hints spill and can be counted. Not the whole
+    ' workbook: that would start every Python cell.
+    wsHints.Calculate
+    
+    ' Find the last row of the spilled hints array
+    lastHintRow = wsHints.Cells(wsHints.Rows.count, "A").End(xlUp).Row
+    
+    ' Only add and pull down formulas if valid hints were found
+    If lastHintRow >= 2 And wsHints.Range("A2").Value <> "No hints found" Then
+        
+        ' Insert standard formulas in row 2
+        wsHints.Range("B2").Formula2 = "=IFERROR(TRIM(TEXTBEFORE(TEXTAFTER(A2, ""game #"", , 1), ""hint"", , 1)), """")"
+        wsHints.Range("C2").Formula2 = "=IFERROR(TRIM(TEXTBEFORE(TEXTAFTER(A2, ""between"", , 1), ""and"", , 1)), """")"
+        wsHints.Range("D2").Formula2 = "=IFERROR(TEXTAFTER(A2, ""and"")*1, """")"
+        wsHints.Range("E2").Formula2 = "=LET(a, XLOOKUP(B2*1, Case!$B$1:$B$" & safe_last_row & ", Case!$E$1:$E$" & safe_last_row & ", """"), IF(a="""", """", a))"
+        wsHints.Range("F2").Formula2 = "=IFERROR(IFS(COUNTA(B2:E2)<4, """", AND(E2*1>=C2*1, E2*1<=D2*1), 1, TRUE, -1), """")"
+        
+        ' Code-based equivalent of double-clicking the autofill handle
+        If lastHintRow > 2 Then
+            wsHints.Range("B2:F2").AutoFill Destination:=wsHints.Range("B2:F" & lastHintRow)
+        End If
+        
+        ' Format Column F - Hide numbers and apply Icon Sets
+        With wsHints.Range("F2:F" & lastHintRow)
+            ' Make text white so you only see the icons
+            .Font.Color = vbWhite
+            
+            ' Add Icon Set Conditional Formatting
+            .FormatConditions.Delete
+            Dim iconSetCF As IconSetCondition
+            Set iconSetCF = .FormatConditions.AddIconSetCondition
+            
+            With iconSetCF
+                .IconSet = ActiveWorkbook.IconSets(xl3Symbols)
+                .ReverseOrder = False
+                .ShowIconOnly = False ' Leaving false because font is explicitly white
+                
+                With .IconCriteria(2)
+                    .Type = xlConditionValueNumber
+                    .Value = 0
+                    .Operator = xlGreaterEqual
+                End With
+                
+                With .IconCriteria(3)
+                    .Type = xlConditionValueNumber
+                    .Value = 1
+                    .Operator = xlGreaterEqual
+                End With
+            End With
+        End With
+    End If
+    
+    Exit Sub
+    
+ErrorHandler:
+    Dim e_num As Long, e_desc As String
+    e_num = Err.Number: e_desc = Err.Description
+    Call LogError(e_num, e_desc, "create_hints_sheet")
+    Err.Raise e_num, "create_hints_sheet", e_desc
+End Sub
+
+
+' === Global Error Handling Subroutine ===
+' Writes error details to the "ErrorLog" worksheet.
+Public Sub LogError(errNum As Long, errDesc As String, procedureName As String)
+    Dim logSheet As Worksheet
+    Dim nextRow As Long
+
+    ' Use SheetExists for the lookup so we don't rely on exception-based
+    ' control flow (and so the debugger's "Break on All Errors" setting
+    ' can't trip on a missing sheet).
+    If SheetExists(ThisWorkbook, "ErrorLog") Then
+        Set logSheet = ThisWorkbook.Sheets("ErrorLog")
+    End If
+
+    ' From here on, guard with a real handler. The previous version left
+    ' On Error Resume Next in effect for the entire body, which silently
+    ' swallowed any structural failure (protected workbook, invalid cell
+    ' write, etc.) and made logging look like it had succeeded.
+    On Error GoTo ErrorHandler
+
+    If logSheet Is Nothing Then
+        Set logSheet = ThisWorkbook.Sheets.Add( _
+            After:=ThisWorkbook.Sheets(ThisWorkbook.Sheets.count))
+        logSheet.Name = "ErrorLog"
+        logSheet.Range("A1:D1").Value = Array("Timestamp", "Procedure", "Error Number", "Description")
+        logSheet.Range("A1:D1").Font.Bold = True
+    End If
+
+    nextRow = logSheet.Cells(logSheet.Rows.count, "A").End(xlUp).Row + 1
+    logSheet.Cells(nextRow, "A").Value = Now()
+    logSheet.Cells(nextRow, "B").Value = procedureName
+    logSheet.Cells(nextRow, "C").Value = errNum
+    logSheet.Cells(nextRow, "D").Value = errDesc
+    logSheet.Columns("A:D").AutoFit
+
+    Exit Sub
+
+ErrorHandler:
+    ' Logging itself failed for some structural reason (workbook is closing,
+    ' structure protected, etc.). Do NOT recurse into LogError - that risks
+    ' an infinite loop / stack overflow. Surface to the Immediate window
+    ' instead so a developer running interactively can still see what was
+    ' lost. In production runs this is a silent best-effort degrade.
+    Debug.Print "LogError failed: [" & Err.Number & "] " & Err.Description & _
+                " | while logging: [" & errNum & "] " & errDesc & _
+                " | from: " & procedureName
+End Sub
+
+
+
+' === Helper Functions ===
+
+' Close the author's read-only case workbook if it is still open, and clear the
+' module-level reference. Idempotent and never raises, so it is safe to call
+' from both the normal path and an error handler. Always SaveChanges:=False -
+' we opened the file ReadOnly and must never write to the author's original.
+Public Sub CloseCaseWorkbook()
+    On Error Resume Next
+    If Not case_workbook Is Nothing Then
+        If Not gCaseWasOpen Then case_workbook.Close SaveChanges:=False
+    End If
+    Set case_workbook = Nothing
+    Err.Clear
+    On Error GoTo 0
+End Sub
+
+' Last used row/column, or 0 when the sheet holds no values at all.
+'
+' Two bugs are fixed here versus the original one-liners:
+'   1. Find returns Nothing on a sheet that has formatting but no values, and
+'      the unguarded ".Row" then raised error 91. A real case file (Bimbadaboom)
+'      shipped a 300x300 formatting-only sheet, which killed import_case partway
+'      through and left the read-only case workbook open.
+'   2. After:=[a1] is Evaluate("A1") on the ACTIVE sheet, not on ws. Whenever ws
+'      was not the active sheet that is an After outside the searched range,
+'      which Find rejects with a 1004.
+' Callers must treat 0 as "empty" - CaptureColumnWidths already does.
+Function GetLastUsedRow(ws As Worksheet) As Long
+    Dim found As Range
+    Set found = ws.Cells.Find(What:="*", After:=ws.Cells(1, 1), _
+                              SearchOrder:=xlByRows, SearchDirection:=xlPrevious)
+    If found Is Nothing Then
+        GetLastUsedRow = 0
+    Else
+        GetLastUsedRow = found.Row
+    End If
+End Function
+Function GetLastUsedCol(ws As Worksheet) As Long
+    Dim found As Range
+    Set found = ws.Cells.Find(What:="*", After:=ws.Cells(1, 1), _
+                              SearchOrder:=xlByColumns, SearchDirection:=xlPrevious)
+    If found Is Nothing Then
+        GetLastUsedCol = 0
+    Else
+        GetLastUsedCol = found.Column
+    End If
+End Function
+Function ColNumToLetter(lngCol As Long) As String
+    Dim vArr
+    vArr = Split(Cells(1, lngCol).Address(True, False), "$")
+    ColNumToLetter = vArr(0)
+End Function
+' Public so utility_subs (and any other module) can share it. Two-arg
+' signature is unambiguous about WHICH workbook is being searched,
+' unlike a bare Sheets() call that silently binds to ActiveWorkbook.
+Public Function SheetExists(wb As Workbook, SHEET_NAME As String) As Boolean
+    Dim ws As Worksheet
+    On Error Resume Next
+    Set ws = wb.Worksheets(SHEET_NAME)
+    On Error GoTo 0
+    SheetExists = Not ws Is Nothing
+End Function
+
+' === SanitizeRow ===
+' Replace any error variants in a row read from a Range.Value with "".
+' Error cells cause CStr() and most numeric comparisons to throw Err 13
+' (Type mismatch); coercing them to "" lets downstream classification
+' logic treat them as plain blank cells, which is the right default.
+' Accepts both the 2D Variant array shape (multi-column row read) and
+' the scalar shape (single-cell read).
+Public Sub SanitizeRow(ByRef rowValues As Variant)
+    Dim col_idx As Long
+    If IsArray(rowValues) Then
+        For col_idx = LBound(rowValues, 2) To UBound(rowValues, 2)
+            If IsError(rowValues(1, col_idx)) Then rowValues(1, col_idx) = ""
+        Next col_idx
+    Else
+        If IsError(rowValues) Then rowValues = ""
+    End If
+End Sub
+
+' === CountErrorCells ===
+' Returns the count of cells in ws.UsedRange whose value is an Excel
+' error (#VALUE!, #NAME?, #REF!, etc.). Used by classify_rows as a
+' pre-flight check so the operator can see at-a-glance from ErrorLog
+' whether the imported case sheet has error cells that the pipeline
+' will treat as empty.
+Public Function CountErrorCells(ws As Worksheet) As Long
+    Dim arr As Variant
+    Dim i As Long, j As Long
+    Dim count As Long
+
+    arr = ws.UsedRange.Value
+    If IsArray(arr) Then
+        For i = LBound(arr, 1) To UBound(arr, 1)
+            For j = LBound(arr, 2) To UBound(arr, 2)
+                If IsError(arr(i, j)) Then count = count + 1
+            Next j
+        Next i
+    Else
+        If IsError(arr) Then count = 1
+    End If
+    CountErrorCells = count
+End Function
+
+' === IsHeaderRow ===
+' Decide whether a row is a Level/Bonus header based on col D ("points") and
+' col E ("answer"). Intentionally tolerant of author variations:
+'   col D -- accepts "points", "point", "pts", "score" (plus "marks" for UK
+'            authors).
+'   col E -- accepts "answer", "answers", "response", "your answer" (anything
+'            containing "answer" or "response"); also accepts a BLANK col E
+'            when col D clearly indicates a scoring row, since a few authors
+'            put the "answer" label one column further right.
+' Both arguments are expected to be LCased already by the caller.
+' === IsHeaderRow ===
+' Keyword test for a question-table header row ("Game # | Level | Points | Answer").
+' fB / fD / fE are the lower-cased, accent-folded texts of columns B, D and E.
+' A points word in D with an answer word (or any short text, or nothing) in E, or a
+' game/question label in B with an answer word in E, counts. Rows that pass here are
+' still cross-validated against the rows beneath them, and headers whose wording is
+' unknown are picked up by shape (LooksLikeHeaderRow) in classify_rows.
+Private Function IsHeaderRow(fB As String, fD As String, fE As String) As Boolean
+    Dim hasPoints As Boolean, hasAnswer As Boolean, hasLabel As Boolean, shortE As Boolean
+    hasPoints = HasAnyWord(fD, POINT_WORDS)
+    hasAnswer = HasAnyWord(fE, ANSWER_WORDS)
+    hasLabel = HasAnyWord(fB, LABEL_WORDS) And Len(Trim$(fB)) <= 20 And Not IsNumeric(fB)
+    ' E blank is the long-standing rule; E holding other short text additionally needs a
+    ' header-like label in B that is not itself a Level word ("Level | Easy | Points | x"
+    ' is a points legend, not a question table).
+    shortE = (Len(Trim$(fE)) = 0) Or _
+             ((Len(Trim$(fE)) <= 20) And Not IsNumeric(fE) And Len(Trim$(fB)) > 0 And Len(Trim$(fB)) <= 20 _
+              And Not IsNumeric(fB) And Not HasAnyWord(fB, LEVEL_WORDS))
+    IsHeaderRow = (hasPoints And (hasAnswer Or shortE)) Or (hasLabel And hasAnswer)
+End Function
+
+' === BlockIsLevelSized ===
+' True when the run of question-class rows starting at row r (blank rows allowed inside)
+' is a level or bonus table rather than a short legend such as "Level | Difficulty |
+' Points": it contains an example row, or at least 8 questions, or consists of Bonus
+' Question rows only (bonus rows are recognised by their wording, so even 2 of them
+' are a real table).
+Private Function BlockIsLevelSized(ws As Worksheet, ByVal r As Long, ByVal lastRow As Long, row_blank() As Boolean) As Boolean
+    Dim n As Long, nb As Long, c As String
+    Do While r <= lastRow
+        If Not row_blank(r) Then
+            c = CStr(ws.Cells(r, 1).Value)
+            If c = "Example Question" Then BlockIsLevelSized = True: Exit Function
+            If c = "Level Question" Or c = "Bonus Question" Then
+                n = n + 1
+                If c = "Bonus Question" Then nb = nb + 1
+                If n >= 8 Then BlockIsLevelSized = True: Exit Function
+            Else
+                Exit Do
+            End If
+        End If
+        r = r + 1
+    Loop
+    BlockIsLevelSized = (nb > 0 And nb = n)
+End Function
+
+' === LooksLikeHeaderRow ===
+' Shape test for a table header on row r of ws: short non-numeric text in B and in
+' D, and at least three short text cells among B..E in total.
+Private Function LooksLikeHeaderRow(ws As Worksheet, ByVal r As Long) As Boolean
+    Dim v As Variant, c As Long, n As Long
+    v = ws.Cells(r, 2).Value
+    If IsError(v) Then Exit Function
+    If Len(Trim$(CStr(v))) = 0 Or IsNumeric(v) Or Len(CStr(v)) > 25 Then Exit Function
+    v = ws.Cells(r, 4).Value
+    If IsError(v) Then Exit Function
+    If Len(Trim$(CStr(v))) = 0 Or IsNumeric(v) Or Len(CStr(v)) > 25 Then Exit Function
+    For c = 2 To 5
+        v = ws.Cells(r, c).Value
+        If Not IsError(v) Then
+            If Len(Trim$(CStr(v))) > 0 And Len(CStr(v)) <= 25 And Not IsNumeric(v) Then n = n + 1
+        End If
+    Next c
+    LooksLikeHeaderRow = (n >= 3)
+End Function
+
+' === LevelNumberOf ===
+' Level number held in a Level-column cell: a whole number 1..99, or the trailing
+' digits of a short text such as "Level 3", "L3" or "Nivel 3". 0 when neither.
+Private Function LevelNumberOf(ByVal v As Variant) As Long
+    Dim s As String, k As Long, digits As String, ch As String
+    If IsError(v) Or IsEmpty(v) Then Exit Function
+    If IsNumeric(v) Then
+        If CDbl(v) >= 1 And CDbl(v) <= 99 Then
+            If CDbl(v) = Int(CDbl(v)) Then LevelNumberOf = CLng(v)
+        End If
+        Exit Function
+    End If
+    s = Trim$(CStr(v))
+    If Len(s) = 0 Or Len(s) > 12 Then Exit Function
+    For k = Len(s) To 1 Step -1
+        ch = Mid$(s, k, 1)
+        If ch >= "0" And ch <= "9" Then digits = ch & digits Else Exit For
+    Next k
+    If Len(digits) >= 1 And Len(digits) <= 2 Then LevelNumberOf = CLng(digits)
+End Function
+
+' === FoldText ===
+' Lower-cases s and folds the Latin-1 accented letters to plain ASCII, so keyword
+' tests survive accented spellings such as "Bonus" with a circumflex or "Nivel"
+' with an acute accent.
+Public Function FoldText(ByVal s As String) As String
+    Dim k As Long, code As Long, out As String, ch As String
+    s = LCase$(s)
+    out = ""
+    For k = 1 To Len(s)
+        ch = Mid$(s, k, 1)
+        code = AscW(ch)
+        Select Case code
+            Case 192 To 197, 224 To 229: ch = "a"
+            Case 199, 231: ch = "c"
+            Case 200 To 203, 232 To 235: ch = "e"
+            Case 204 To 207, 236 To 239: ch = "i"
+            Case 209, 241: ch = "n"
+            Case 210 To 214, 216, 242 To 246, 248: ch = "o"
+            Case 217 To 220, 249 To 252: ch = "u"
+            Case 221, 253, 255: ch = "y"
+        End Select
+        out = out & ch
+    Next k
+    FoldText = out
+End Function
+
+' === RowIsBlank ===
+' True when every cell of the (1-based, single-row) 2-D Variant array is empty or
+' holds only whitespace. Unlike COUNTA this treats cells containing "" (formulas
+' that return "", cleared-with-"" cells, sanitised error cells) as blank.
+Private Function RowIsBlank(rowValues As Variant) As Boolean
+    Dim c As Long, v As Variant
+    For c = LBound(rowValues, 2) To UBound(rowValues, 2)
+        v = rowValues(1, c)
+        If Not IsError(v) Then
+            If Len(Trim$(CStr(v))) > 0 Then Exit Function
+        End If
+    Next c
+    RowIsBlank = True
+End Function
+
+' === HasAnyWord ===
+' True when any of the pipe-separated substrings in words occurs in s.
+Private Function HasAnyWord(ByVal s As String, ByVal words As String) As Boolean
+    Dim w As Variant
+    If Len(s) = 0 Then Exit Function
+    For Each w In Split(words, "|")
+        If Len(w) > 0 Then
+            If InStr(s, w) > 0 Then HasAnyWord = True: Exit Function
+        End If
+    Next w
+End Function
+
+' === BackupExistingFile ===
+' Copy the file at filePath to a timestamped backup under a "backups" sibling
+' folder. Best-effort: any failure (missing dir rights, locked file, etc.)
+' is silently ignored so setup isn't blocked by backup failures.
+Private Sub BackupExistingFile(filePath As String)
+    On Error GoTo failed
+    If Len(Dir(filePath)) = 0 Then Exit Sub
+
+    Dim sep As String
+    sep = Application.PathSeparator
+
+    Dim slashPos As Long
+    slashPos = InStrRev(filePath, sep)
+    If slashPos = 0 Then Exit Sub
+
+    Dim folder As String, filename As String
+    folder = Left$(filePath, slashPos - 1)
+    filename = Mid$(filePath, slashPos + 1)
+
+    Dim dotPos As Long, stem As String, ext As String
+    dotPos = InStrRev(filename, ".")
+    If dotPos > 0 Then
+        stem = Left$(filename, dotPos - 1)
+        ext = Mid$(filename, dotPos)
+    Else
+        stem = filename
+        ext = ""
+    End If
+
+    Dim backupDir As String
+    backupDir = folder & sep & "backups"
+    If Len(Dir(backupDir, vbDirectory)) = 0 Then MkDir backupDir
+
+    Dim backupPath As String
+    backupPath = backupDir & sep & stem & "_backup_" & _
+                 Format$(Now, "yyyymmdd_hhnnss") & ext
+    FileCopy filePath, backupPath
+    Exit Sub
+failed:
+    ' swallow: backups are best-effort
+End Sub
+
+Private Function MakeCaseCopy(attempt_workbook As Workbook, case_worksheet As Worksheet) As Worksheet
+    Const TARGET_NAME As String = "case copy"
+    Dim alerts_prev As Boolean
+    Dim new_ws As Worksheet
+    Dim k As Long
+
+    If attempt_workbook.ProtectStructure Then
+        Err.Raise vbObjectError + 513, , "Workbook structure is protected; cannot delete or rename sheets."
+    End If
+
+    If Not case_worksheet.Parent Is attempt_workbook Then
+        Err.Raise vbObjectError + 514, , "'case_worksheet' is not in attempt_workbook."
+    End If
+
+    If SheetExists(attempt_workbook, TARGET_NAME) Then
+        alerts_prev = Application.DisplayAlerts
+        Application.DisplayAlerts = False
+        attempt_workbook.Worksheets(TARGET_NAME).Delete
+        Application.DisplayAlerts = alerts_prev
+    End If
+
+    ' --- Snapshot sheet names BEFORE the copy ---
+    ' We identify the newly-copied sheet by name diff rather than by position.
+    ' Position indexing is unreliable when the workbook contains veryHidden
+    ' sheets (e.g. _avcts_version_hash from Capital IQ/AlphaSense add-ins):
+    ' Copy After:= a veryHidden sheet does NOT place the new sheet at the
+    ' tail of the Worksheets collection, it places it after the last VISIBLE
+    ' sheet. So Worksheets(Worksheets.Count) still returns the veryHidden
+    ' junk sheet, not the fresh copy.
+    Dim pre_names As Object
+    Set pre_names = CreateObject("Scripting.Dictionary")
+    For k = 1 To attempt_workbook.Worksheets.count
+        pre_names(attempt_workbook.Worksheets(k).Name) = True
+    Next k
+
+    ' --- Anchor the Copy on a VISIBLE sheet ---
+    ' This avoids the Copy-After-veryHidden quirk described above. Any visible
+    ' sheet works; we just need to guarantee the anchor isn't veryHidden.
+    Dim anchor As Worksheet
+    Set anchor = attempt_workbook.Worksheets(1)
+    For k = 1 To attempt_workbook.Worksheets.count
+        If attempt_workbook.Worksheets(k).Visible = xlSheetVisible Then
+            Set anchor = attempt_workbook.Worksheets(k)
+            Exit For
+        End If
+    Next k
+
+    case_worksheet.Copy After:=anchor
+
+    ' --- Find the new sheet by name diff ---
+    Set new_ws = Nothing
+    For k = 1 To attempt_workbook.Worksheets.count
+        If Not pre_names.Exists(attempt_workbook.Worksheets(k).Name) Then
+            Set new_ws = attempt_workbook.Worksheets(k)
+            Exit For
+        End If
+    Next k
+
+    If new_ws Is Nothing Then
+        Err.Raise vbObjectError + 515, , _
+            "MakeCaseCopy: could not locate the newly copied sheet. " & _
+            "Is the source workbook protected or was the Copy blocked?"
+    End If
+
+    ' Defensive: ensure the new sheet is visible (veryHidden copies can happen
+    ' when the source sheet was veryHidden; Worksheets.Copy preserves state).
+    If new_ws.Visible <> xlSheetVisible Then new_ws.Visible = xlSheetVisible
+
+    new_ws.Name = TARGET_NAME
+
+    ' --- Sheet protection handling ---
+    ' If the source sheet was password-protected, the copy inherited that
+    ' protection and downstream UnMerge/ClearContents in classify_rows will
+    ' fail. Try Unprotect with empty password first; if that fails, fall
+    ' back to deleting the protected copy and reconstituting a fresh
+    ' unprotected sheet by reading from the (still-protected) source --
+    ' reads are always allowed on protected sheets.
+    If new_ws.ProtectContents Then
+        On Error Resume Next
+        new_ws.Unprotect ""
+        On Error GoTo 0
+
+        If new_ws.ProtectContents Then
+            ' Tier 3: reconstitute via fresh sheet
+            Dim alerts_prev2 As Boolean
+            alerts_prev2 = Application.DisplayAlerts
+            Application.DisplayAlerts = False
+            new_ws.Delete
+            Application.DisplayAlerts = alerts_prev2
+
+            ' Find a visible anchor (same approach as the copy anchor above)
+            Dim anchor2 As Worksheet
+            Set anchor2 = attempt_workbook.Worksheets(1)
+            Dim k2 As Long
+            For k2 = 1 To attempt_workbook.Worksheets.count
+                If attempt_workbook.Worksheets(k2).Visible = xlSheetVisible Then
+                    Set anchor2 = attempt_workbook.Worksheets(k2)
+                    Exit For
+                End If
+            Next k2
+
+            Set new_ws = attempt_workbook.Worksheets.Add(After:=anchor2)
+            new_ws.Name = TARGET_NAME
+
+            ' Copy data/formulas/formatting from the protected source.
+            ' Reads are always allowed on protected sheets, so this works
+            ' without the password. Loses sheet-level items (shapes, pictures,
+            ' row heights, column widths) but preserves all cell-level content.
+            case_worksheet.UsedRange.Copy Destination:=new_ws.Range("A1")
+            Application.CutCopyMode = False
+        End If
+    End If
+
+    Set MakeCaseCopy = new_ws
+End Function
+
+Private Sub zoom_solving_sheets()
+    Dim nm As Variant
+    For Each nm In Array("Case", "AG", "Hints")
+        If SheetExists(attempt_workbook, CStr(nm)) Then
+            attempt_workbook.Worksheets(CStr(nm)).Activate
+            ActiveWindow.Zoom = 130
+            ActiveWindow.ScrollRow = 1
+        End If
+    Next nm
+End Sub
+
+' The working copy of the Case sheet that carries the row labels.
+Private Sub delete_case_copy()
+    If SheetExists(attempt_workbook, "case copy") Then attempt_workbook.Worksheets("case copy").Delete
+    Set case_copy = Nothing
+End Sub
