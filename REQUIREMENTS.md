@@ -9,13 +9,9 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | Writing Python cells from VBA (PY-1, PY-5) | Done and tested in Excel: `vba/python_cells.bas` |
 | Python kit (KIT requirements) | Done: `kit/`, with tests |
 | Setup steps that follow fixed rules: import, row labels, level cells, bonus block, AG, Hints | Done: `vba/setup_workbook_subs.bas` and `vba/level_cells.bas`. Run on all 77 practice cases ([results](#acceptance)) |
-| [Detection rules](#detection-rules) and the block classifier | Next. Until then the yellow setup cell holds only `#Setup Data`, and no level cell loads an in-line table (LVL-9) |
-| Colour work | After the classifier |
+| [Detection rules](#detection-rules): finding, typing, naming and loading every table and map | Done: `vba/find_blocks.bas` and `vba/block_code.bas`. On the 270 classified tables and maps, 259 load usable ([what it gets wrong](docs/detection-misses.md)) |
+| Colour work | Next. Until then a map or key whose meaning is in its fills is loaded from the original sheet, where `xl()` reads blanks. ErrorLog and _blocks mark each one |
 | DebugPython, guess-and-check, level data table | Not started |
-
-### Open questions
-
-- **How much the detection should attempt.** The aim is to find every table and map. If that proves too hard, the fallback is to lower the aim, not to ask questions during the run.
 
 ## Overview
 
@@ -90,7 +86,7 @@ Dropped: `create_level_worksheets`, `align_level_worksheets` and `create_interna
 
 ## Requirements
 
-Each requirement has an ID so it can be ticked off in testing. "Must" means the template is not usable without it. The rules behind the DATA and COL groups will be in [Detection rules](#detection-rules), and the exact text of every generated cell in [Generated code](#generated-code). Neither is written yet.
+Each requirement has an ID so it can be ticked off in testing. "Must" means the template is not usable without it. The rules behind the DATA group are in [Detection rules](#detection-rules), and the exact text of every generated cell in [Generated code](#generated-code).
 
 ### Python cells
 
@@ -98,7 +94,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 |---|---|---|
 | PY-1 | Python cells are written through `Range.Formula2` as `=PY("code", type)`. **Tested in Excel on Dec 15, 2026:** code of 8,000 characters, double quotes, percent signs and emoji all calculate, and `Formula2` reads the same code back | Must |
 | PY-2 | The kit cells sit on Prep from A36 down, one per file in `kit/` in name order, and return Python objects. The setup checks they are present and that Prep is the first tab, because Python cells run sheet by sheet in tab order | Must |
-| PY-3 | No formula exceeds 8,192 characters, counted after its double quotes are doubled. Kit cells stop at 7,500 to leave room for edits (`tools/kit_check.py`), and a setup cell that would pass 7,500 is split into a second cell directly below | Must |
+| PY-3 | No formula exceeds 8,192 characters, counted after its double quotes are doubled. Kit cells stop at 7,500 to leave room for edits (`tools/kit_check.py`), and a setup cell that would pass 7,500 goes on in the next cell to the right (the row below holds the Level 1 title). Python cells run left to right and then down, so it is still ready before Level 1. The longest setup cell of the 77 cases is under 4,000 characters | Must |
 | PY-4 | Level and bonus cells return Excel values. The setup cell returns a Python object | Must |
 | PY-5 | Every Python cell is written by one helper, `write_python_cell` in `vba/python_cells.bas`. It takes plain Python text with ordinary double quotes, doubles them, wraps the text in `=PY("...",type)` and assigns it to `Formula2`. No other code writes a Python cell | Must |
 
@@ -142,9 +138,9 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 |---|---|---|
 | DATA-1 | Every visible sheet except Prep, AG, Hints, ErrorLog, _blocks and any Answers sheet is scanned and split into blocks separated by blank rows and columns | Must |
 | DATA-2 | Each block gets one of the types in Case Data Types v03: Record table, Lookup, Cross-tab, List, Text, Table collection, Map, Map collection, Example or Ignore | Must |
-| DATA-3 | Each block gets a scope: whole case, intro (on the Case sheet above Level 1), or in-line in Level n when it sits on the Case sheet within that level's instruction rows | Must |
-| DATA-4 | The result is written to a hidden sheet named _blocks, the last tab, one row per block: sheet, range, type, scope, variable name, the cell that loads it, attributes, where the name came from and a confidence flag. Under it sits the colour legend: map, fill, what was written in the copy, and cell count. Level and bonus rows have no variable name, because no variable holds a whole level table: a level is reached through its function and its games list, and answers across levels are read from AG. The sheet is a record for reading and for testing the VBA | Must |
-| DATA-5 | Values are read into arrays one block at a time, never cell by cell, so the scan stays fast on sheets of 60,000 cells | Must |
+| DATA-3 | Each block gets a scope: whole case, intro (on the Case sheet above the Questions heading), or in-line in Level n when it sits on the Case sheet between the previous level's last game and this level's | Must |
+| DATA-4 | The result is written to a hidden sheet named _blocks, the last tab, one row per block: sheet, range, type, scope, variable name, the cell that loads it, attributes, where the name came from and a confidence flag. Under it will sit the colour legend: map, fill, what was written in the copy, and cell count. The levels come first. Their rows have no variable name, because no variable holds a whole level table: a level is reached through its function and its games list, and answers across levels are read from AG. The sheet is a record for reading and for testing the VBA | Must |
+| DATA-5 | A sheet is read in two calls, never cell by cell: `Range.Value` for the values and `Range.Value(11)`, the same range as XML, for fills, bold, merged cells and column widths. The scan of the largest practice case takes 1.4 seconds | Must |
 
 ### Colour
 
@@ -166,7 +162,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | SET-3 | Each group ends with a `print` naming the kind, the variable and its headers, keys or shape, as the practice files do | Must |
 | SET-4 | Maps are written as `XMap(xl(range), "first cell")`, and map collections as a dict of them. A table collection is a dict of tables | Must |
 | SET-5 | Example and Ignore blocks produce no code. They appear only on the _blocks sheet | Must |
-| SET-6 | Variable names follow the naming rules: 6 to 12 characters as the aim, up to 15 sooner than under 6 and never more than 15, whole words, and a numeral on a duplicate. They never equal a Python keyword or built-in, a kit name, `l1` to `l9`, or a `games` or `picks` name | Must |
+| SET-6 | Variable names follow the naming rules: 6 to 12 characters as the aim, up to 15 sooner than under 6 and never more than 15, whole words, and a numeral on a duplicate (`matches_2`). They never equal a level's argument name, which the level cell sets as a variable; such a table gets `_table` or `_map` added. They never equal a Python keyword or built-in, a kit name, `l1` to `l9`, or a `games` or `picks` name | Must |
 
 ### Level skeletons
 
@@ -242,11 +238,76 @@ What happens to each module of the EFL template.
 
 ## Detection rules
 
-To be written. These will say how the VBA splits a sheet into blocks, scores each block as a table, lookup, map or other type, finds colour keys and names variables. The starting point is the "How to recognise it" column of Case Data Types v03, whose 955 classified blocks are the answer key (T-4).
+In `vba/find_blocks.bas`. The rules were worked out on the 77 practice cases and measured against the hand-classified blocks of Case Data Types v03 (T-4). White counts as no fill. "Labels" below means row numbers or column letters in even steps.
+
+### Maps on the data sheets
+
+Maps are looked for first, and their cells are then left out of the search for tables.
+
+1. **Strips.** A strip is a run of five or more columns of about one width, or nine or more where two widths take turns. It can hold a map when its cells are about square (0.45 to 2 times as wide as tall). Wider cells count when the strip is nearly all filled in two or more colours, or is at least 25 columns wide.
+2. **Tiles.** When a strip falls apart into two or more solid blocks with nothing left over, each block is a map. Three or more become a map collection. More than 40 become one map of them all.
+3. **Edges.** Otherwise the whole strip is one map. Title bars, labels and blank edges are cut off. Columns of another width at the side are added when they carry the map's colours, or are narrower and hold something in a fifth of the rows.
+4. **Not a map.** A strip is the middle of a table when the column beside it is full of values that do not occur in the strip.
+5. **Painted blocks.** Any other block of at least 8 x 5 cells that is 90% filled in several colours and has few values is a map too.
+
+### Tables on the data sheets
+
+1. **Cutting.** What is left is cut at blank rows and columns, then into pieces that touch only at a corner. A blank cell counts when its fill differs from all four neighbours, because it can be the key of a legend.
+2. **Tables that touch** are split where the header repeats itself, where each has its own title, or where the columns end at two different rows.
+3. **Trimming.** Title rows above the header, a heading down the side, a note or total underneath and blank edges are cut off.
+4. **Header.** The first row is a header when it is bold or filled and the next row is not, or when it is text above a column of numbers.
+
+| Type | Rule |
+|---|---|
+| Text, List | One column. Text when the values are longer than 25 characters on average |
+| Lookup | Two columns, with no repeats in the first or with fills as keys |
+| Cross-tab | No repeats down the first column or across the first row, and one of these: the corner is empty, the same names stand on both sides, the row heads have a fill of their own, or the body is all one sort of value under a row of numbers |
+| Record table | Any other table |
+| Example | The title or the sheet name says example, guide or visualisation. Not loaded |
+| Ignore | Fewer than two values, or a short text. Not loaded |
+
+### The Case sheet
+
+The level tables are left out, and so is prose: a long text merged over three or more columns, or a text with nothing beside it. A table counts only with a header that looks different from the next row. Row labels one or two columns to the left of a table are taken in, and make it a Cross-tab.
+
+### Collections
+
+- The same map range on two or more sheets is a map collection.
+- Three or more tables with the same header, or at the same place on their sheets, are a table collection. So are three or more on one sheet in the same column with the same number of rows.
+- A table repeated word for word on several sheets is loaded once.
+
+### Names
+
+The first of these that makes a name not yet used: the text in the three rows above the block, over its first or second column; the sheet name; the first header; for a table in a level's text, `level5_table`. The only map on a sheet takes the sheet name first. A text of more than 40 characters is a sentence and not a title.
+
+### Uncertain blocks
+
+A block is marked uncertain, in _blocks and in ErrorLog, when a map or its key holds only colours, when no header row was recognised, when the row labels stand apart from the numbers, or when the tables of a collection differ in their columns. That is 52 of the 301 blocks loaded in the 77 cases.
 
 ## Generated code
 
-To be written from the five sample files, which hold the exact text of every kind of cell.
+In `vba/block_code.bas`. Every group of lines ends in a `print`, the groups are separated by a blank line, and the last print of a setup cell leaves out the final `\n`.
+
+| Type | Lines |
+|---|---|
+| Record table | `drivers = xl("Drivers!B4:J184", headers=True)` |
+| Lookup | The same, then `notes = notes.set_index(notes.columns[0]).iloc[:, 0]`. With fills as keys it stays a Dataframe |
+| Cross-tab | The same, then `distances = distances.set_index(distances.columns[0])` |
+| Cross-tab with labels apart | `time_travel = xl("G155:I157", headers=True)`, then `time_travel.index = xl("E156:E157")[0]` |
+| List | `ports = xl("Distances!N5:N7")[0]`, or `.iloc[:, 0]` after `headers=True`. A list along a row ends in `.iloc[0]` |
+| Text | `lyrics = xl("Song!B2:B90")[0].dropna()` |
+| Map | `track = XMap(xl("Track!B1:N33"), "B1")` |
+| Map collection | A dict of such maps: `"Area1": XMap(xl("Area1!A1:P16"), "A1"),` |
+| Table collection | A dict of tables, then `programs = pd.concat(programs, names=["sheet", "row"]).reset_index()`. On one sheet the first name is `group` |
+
+| Kind | Print |
+|---|---|
+| Dataframe | `print(f"Dataframe: drivers \nHeaders: {drivers.columns.values}\n")`. A Cross-tab adds `Index: {distances.index.values}` |
+| Series | `print(f"Series: notes \nName: {notes.name}\n")` |
+| Map | `print(f"Map: track \nShape: {track.shape}\n")` |
+| Maps | `print(f"Maps: alphabet \nKeys: {list(alphabet)}\n")` |
+
+A block without a header row is read without `headers=True`. The keys of a collection are the sheet names, or the titles above the blocks when they share a sheet, or numbers. When nothing was found the cell prints "No tables or maps found". The level cells follow LVL-2 to LVL-9.
 
 ## Where the best guess can be wrong
 
@@ -256,12 +317,12 @@ So the goal is a good first guess, made once. The yellow cell and the level cell
 
 | Decision | Why a rule falls short | What the setup does | If it is wrong |
 |---|---|---|---|
-| Map or table | A grid of numbers with a label row looks like both | Follows the detection rules, and logs the block as uncertain when the two best scores are close | Delete its lines in the yellow cell and load the range your way |
+| Map or table | A grid of numbers with a label row looks like both | Follows the detection rules | Delete its lines in the yellow cell and load the range your way |
 | Variable names | Titles can be long, repeated, missing or generic | Cuts them to 6 to 15 characters and numbers duplicates | Use the name as given, or rename it in the yellow cell |
 | Argument names for a level | Input headers can be blank, repeated or a sentence | Uses a single `row` argument whenever a header gives no name | Edit the `def` line and the example lines |
 | Which columns are inputs | An author can park hidden answers or notes to the right of the inputs. Lost Instructions does | Takes columns from G up to the first gap wider than two columns | Edit the range in the example line and in the `gamesN` line |
 | What a fill means | A map can use colour with no legend anywhere | Writes the fill's hex code in the copy | Compare against the hex code in Python, or turn the codes into words with a dict |
-| Repeated blocks | "The same table on 64 sheets" needs the sheets compared with each other | Makes a collection when three or more sheets share a used range, or several equal blocks sit side by side | Load the members you need yourself |
+| Repeated blocks | "The same table on 64 sheets" needs the sheets compared with each other | Makes a collection by the rules under [Collections](#collections) | Load the members you need yourself |
 | Example or data | A worked example looks exactly like data | Ignores a block whose title or sheet name contains "Example" | Load it yourself if you need it |
 | Meaning in font colour, borders or pictures | None of these reach `xl()` | Does not read them | Read them by eye |
 
@@ -274,19 +335,19 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-1 | The PY-1 scratch test | A VBA-written cell holding 8,000 characters, double quotes and a percent sign calculates | **Passed** |
 | T-2 | Level cells on all 77 cases | Each level's cell address, example range and games range equal those in the delivered practice template | **517 of 525.** The 8 others are Lost Instructions (6), Origami and The Grand Excel Fair (1 each), where the templates have a fix made by hand or inputs no rule would pick. All 525 cells are in the right place, and 315 have the same argument names |
 | T-3 | Bonus rows | On the five sample cases, the same bonus answer cells as in the sample. On the other 72, whose templates have no bonus block, every Bonus or Trivia row in the case has its cell | **Passed.** 384 bonuses in 77 cases |
-| T-4 | Block types on the 265 hand-checked or viewed rows of Case Data Types v03 | Type and range agree on at least 90% of the Tables and Grids rows, and every miss is listed with its reason |  |
-| T-5 | The setup cell in Excel, all 77 cases | It runs with no error and prints one line per loaded block | Waits for the classifier. The kit, level and bonus cells of the five samples run with no error |
+| T-4 | Block types on the 265 hand-checked or viewed rows of Case Data Types v03 | Type and range agree on at least 90% of the Tables and Grids rows, and every miss is listed with its reason | **Just short: 239 of 270 (89%).** 259 (96%) are usable as loaded. [The misses](docs/detection-misses.md) |
+| T-5 | The setup cell in Excel, all 77 cases | It runs with no error and prints one line per loaded block | **55 of 77 confirmed in Excel**, with every loaded name present at the end. Then Microsoft's service answered #BLOCKED! and the other 22 could not be calculated. With a stand-in for `xl()` outside Excel, all 77 run and print their 301 blocks |
 | T-6 | Value copies on three fill maps checked by eye, starting with the Track sheet of 24 Hours of Le MEWC | Every cell of the copy holds the legend meaning of the original cell's fill |  |
 | T-7 | The bonus block | Top links, placeholder cells and the spilled check copies match the five samples, and are present and formatted on every other case | **Passed** for links, cells and checks on all 77. The formats were compared on the five samples |
 | T-8 | AG and Hints | Same rows and values as the EFL template produces for the same case | **Passed** against the five samples, cell by cell. On all 77, each of the 10,247 games has its AG row and every hint its formulas. Not compared with EFL output for the same case |
 | T-9 | One case in all three file kinds | The generated Python cells are identical | **Passed.** 107 of 108 Hidden Feedback and Web Practice files give the same cells. In the other, Mzansi Hotel, the file itself gives most games 0 points |
-| T-10 | Timing | The slowest practice case finishes within 15 seconds | **Passed.** 2 seconds is typical and 7 the slowest, without the classifier |
+| T-10 | Timing | The slowest practice case finishes within 15 seconds | **Passed.** 2 seconds is typical and 7 the slowest, with the detection. One earlier run had 11 for the slowest |
 | T-11 | Bad inputs: a wrong directory, a missing case file, a bad model file name, and No to the overwrite question | A message appears (none is needed after No), and the workbook is unchanged and unsaved | **Passed** |
 | T-12 | Reopening the saved model file | Calculation is automatic | **Passed** |
-| T-13 | The five sample cases | The VBA's output has the same Python cells, names and added sheets as the hand-built ready-to-solve files | Level and bonus cells, AG, Hints and tab order match. 3 of 35 levels have other argument names. The tables, value copies and _blocks wait for the classifier |
+| T-13 | The five sample cases | The VBA's output has the same Python cells, names and added sheets as the hand-built ready-to-solve files | Level and bonus cells, AG, Hints and tab order match. 3 of 35 levels have other argument names. The setup cells load the same tables from the same ranges; 3 of their 14 names differ. The value copies wait for the colour work |
 | T-14 | Current Score on all 77 cases, with every answer correct | The score equals the case's maximum, with no bonus counted twice | **Passed** on the 75 cases that have a score formula |
 
-`tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, and `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13. Run both after any change to the VBA. The other results come from one-time checks.
+`tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
 
 ## What Excel does
 
@@ -304,7 +365,7 @@ Measured in Excel build 20625 on Dec 15, 2026, with Python cells written and edi
 | The kit | All its cells together take about 0.8 seconds per run |
 | A Python cell gives None | It shows None, but 0 where the author formatted the cell with `0` |
 | Excel is hidden (started by a script) | Python cells still calculate, and the setup's zoom and scroll are kept |
-| Many workbooks calculated in a short time | Python cells showed #BLOCKED! once, for about a minute, then worked again |
+| Many workbooks calculated in a short time | Python cells show #BLOCKED!. After 55 workbooks in about 15 minutes the block lasted more than 30 minutes, also in a new Excel. Blocked cells stay that way until they are recalculated |
 | A sheet is copied after the last tab, and that tab is hidden | The copy lands before the last visible tab. A Hidden Feedback file ends in a hidden Answers sheet |
 | Versions | Python 3.12.4 on Linux |
 
