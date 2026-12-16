@@ -1,5 +1,6 @@
 import contextlib
 import io
+import re
 import signal
 import sys
 import unittest
@@ -128,6 +129,14 @@ class Text(KitCase):
     def test_approximate_match(self):
         self.assertEqual(self.k["xapprox"](25, {10: "low", 20: "mid", 30: "high"}), "mid")
         self.assertIsNone(self.k["xapprox"](5, [10, 20]))
+
+
+class SetupNames(unittest.TestCase):
+    def test_setup_never_names_an_argument_after_a_kit_name(self):
+        vba = (KIT.parent / "vba" / "level_cells.bas").read_text(encoding="utf-8")
+        block = vba.split("Private Const NOT_NAMES")[1].split("Private Const")[0]
+        reserved = set("".join(re.findall(r'"([^"]*)"', block)).strip("|").split("|"))
+        self.assertEqual({n.lower() for n in load_kit() if n[0] in "xX"} - reserved, set())
 
 
 if __name__ == "__main__":
