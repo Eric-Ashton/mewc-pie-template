@@ -10,8 +10,8 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | Python kit (KIT requirements) | Done: `kit/`, with tests |
 | Setup steps that follow fixed rules: import, row labels, level cells, bonus block, AG, Hints | Done: `vba/setup_workbook_subs.bas` and `vba/level_cells.bas`. Run on all 77 practice cases ([results](#acceptance)) |
 | [Detection rules](#detection-rules): finding, typing, naming and loading every table and map | Done: `vba/find_blocks.bas` and `vba/block_code.bas`. On the 270 classified tables and maps, 259 load usable ([what it gets wrong](docs/detection-misses.md)) |
-| Colour work | Next. Until then a map or key whose meaning is in its fills is loaded from the original sheet, where `xl()` reads blanks. ErrorLog and _blocks mark each one |
-| DebugPython, guess-and-check, level data table | Not started |
+| [Colours](#colours): reading colour keys, and copies of maps whose meaning is in the fills | Done: `vba/colour_maps.bas`. 71 of the 85 maps and sets of maps in the practice cases have a copy, 25 of them with words from a colour key |
+| DebugPython, guess-and-check, level data table | Next |
 
 ## Overview
 
@@ -73,7 +73,7 @@ The run follows the order of `setup_workbook` in `setup_workbook_subs.bas`. Seve
 | 3 | Pin the Normal style and restore column widths | `set_normal_style` | Reused |
 | 4 | Label every row of the Case sheet: instructions, level header, example, question, bonus | `classify_rows` | Reused. Its labels drive steps 8 to 11 |
 | 5 | Find and classify every data block on every sheet | None | New (DATA requirements) |
-| 6 | Read colour legends and build value copies of colour maps | None. `get_color` and the older WriteBackgroundColorRGB sub are starting points | New (COL requirements) |
+| 6 | Read colour keys and build copies of colour maps | None | New (COL requirements) |
 | 7 | Place the Python kit on Prep | None | New (PY-2). The kit travels with the template, so this is a check, not a build |
 | 8 | Write the yellow setup cell | None | New (SET requirements) |
 | 9 | Write one skeleton cell per level | `create_level_worksheets`, `align_level_worksheets` | Replaced (LVL requirements) |
@@ -139,19 +139,20 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | DATA-1 | Every visible sheet except Prep, AG, Hints, ErrorLog, _blocks and any Answers sheet is scanned and split into blocks separated by blank rows and columns | Must |
 | DATA-2 | Each block gets one of the types in Case Data Types v03: Record table, Lookup, Cross-tab, List, Text, Table collection, Map, Map collection, Example or Ignore | Must |
 | DATA-3 | Each block gets a scope: whole case, intro (on the Case sheet above the Questions heading), or in-line in Level n when it sits on the Case sheet between the previous level's last game and this level's | Must |
-| DATA-4 | The result is written to a hidden sheet named _blocks, the last tab, one row per block: sheet, range, type, scope, variable name, the cell that loads it, attributes, where the name came from and a confidence flag. Under it will sit the colour legend: map, fill, what was written in the copy, and cell count. The levels come first. Their rows have no variable name, because no variable holds a whole level table: a level is reached through its function and its games list, and answers across levels are read from AG. The sheet is a record for reading and for testing the VBA | Must |
+| DATA-4 | The result is written to a hidden sheet named _blocks, the last tab, one row per block: sheet, range, type, scope, variable name, the cell that loads it, attributes, where the name came from and a confidence flag. Under it sits the colour legend: map, fill, what was written in the copy, and the number of cells, with at most 40 fills per map. The levels come first. Their rows have no variable name, because no variable holds a whole level table: a level is reached through its function and its games list, and answers across levels are read from AG. The sheet is a record for reading and for testing the VBA | Must |
 | DATA-5 | A sheet is read in two calls, never cell by cell: `Range.Value` for the values and `Range.Value(11)`, the same range as XML, for fills, bold, merged cells and column widths. The scan of the largest practice case takes 1.4 seconds | Must |
 
 ### Colour
 
 | ID | Requirement | Priority |
 |---|---|---|
-| COL-1 | Each map is marked as a fill map (mostly fill, with few or no values), a value map with fills, or a plain value map, with its number of distinct fills | Must |
+| COL-1 | Each map is marked as a fill map (values in fewer than 5% of its cells) or a value map, with its number of distinct fills | Must |
 | COL-2 | Colour keys are found: small blocks whose key cells carry fills that also occur in a map | Must |
-| COL-3 | Each fill map gets a value copy: a copy of the map's whole sheet, named `<sheet> values` and placed after it. Every filled map cell with no value of its own holds the legend meaning of its fill. When no legend matches, it holds the fill's hex code as text with a leading #, such as `#156082`. A cell that already holds a value keeps it. Addresses match the original, and the fills stay | Must |
+| COL-3 | Each fill map gets a value copy: a copy of the map's whole sheet, named `<sheet> values` and placed after it. Every filled map cell with no value of its own holds the meaning of its fill from the colour key. When no key names the fill, it holds the fill's hex code as text with a leading #, such as `#156082`. A cell that already holds a value keeps it. Addresses match the original, and the fills stay | Must |
 | COL-4 | The setup cell loads the value copy, not the original, for a fill map | Must |
-| COL-5 | A value map in which only some cells are filled, or which has more than one fill, also gets a fill copy: a copy of its sheet named `<sheet> fills`, in which each filled map cell holds the hex code of its fill and every other map cell is empty. It is loaded as `<name>_fill` | Should |
-| COL-6 | Fills are read as displayed, so conditional formatting counts. Font colour is not read | Should |
+| COL-5 | A value map with more than one fill, or with only some cells filled, also gets a fill copy: a copy of its sheet named `<sheet> fills`, in which each filled map cell holds the meaning of its fill, or its hex code, and every other map cell is empty. It is loaded as `<name>_fill`. There is no copy when every value always has the same fill and every fill the same value, or when a set of maps would need more than 12 extra sheets | Should |
+| COL-6 | Fills are read as displayed, so conditional formatting counts. Colour scales, data bars and icons do not, because they only repeat the value. Font colour is not read | Should |
+| COL-7 | A lookup whose key cells hold only a fill gets the hex codes as its keys, when its sheet has a copy, and is loaded from there | Should |
 
 ### Setup cell
 
@@ -282,7 +283,28 @@ The first of these that makes a name not yet used: the text in the three rows ab
 
 ### Uncertain blocks
 
-A block is marked uncertain, in _blocks and in ErrorLog, when a map or its key holds only colours, when no header row was recognised, when the row labels stand apart from the numbers, or when the tables of a collection differ in their columns. That is 52 of the 301 blocks loaded in the 77 cases.
+A block is marked uncertain, in _blocks and in ErrorLog, when the fills of a map could not be copied, when a lookup's keys are still only fills, when no header row was recognised, when the row labels stand apart from the numbers, or when the tables of a collection differ in their columns. That is 25 of the 301 blocks loaded in the 77 cases.
+
+## Colours
+
+In `vba/colour_maps.bas`. `xl()` reads values and never fills, so Setup writes the meaning of each fill in a copy of the sheet.
+
+### Finding a colour key
+
+A colour key is a run of touching cells in one column, outside every map, that each have a different fill. One cell without a fill may sit between two keys, or at the end, when there is a word beside it: that word is the meaning of "no fill". A run along a row counts when every cell in it holds a text.
+
+- **Fit.** A key belongs to a map when the map has at least two of its fills and half of them, and when those are half of the fills in the map. A set of maps is judged together, because one map may show a single fill.
+- **Where.** A key on the map's own sheet goes first, then one on the Case sheet, then one on another sheet.
+- **Meaning.** The text in the key cell itself, else to its right, else to its left, else two to its right. If none of those holds texts, the numbers in the same places.
+- **Not a key.** Two cells with the same fill rule a run out. Ashfell has a list of places in the colours of the terrain, and two places share a colour. A bar above the key is left out.
+- **The same word twice.** A merged word beside several fills is the meaning of all of them (the fossils in The Big Dig). The same word typed beside two fills does not tell them apart, so it is not used.
+
+### Writing the copies
+
+- Merged cells in the map are split in the copy, so every cell holds its meaning.
+- A cell with neither a fill nor a value stays empty, also when the key has a word for "no fill".
+- Numbers in a key are written as numbers. A word that Excel would change, such as `1/2` or `=A`, is written as text.
+- Each copy also keeps everything outside the map as it was.
 
 ## Generated code
 
@@ -291,12 +313,14 @@ In `vba/block_code.bas`. Every group of lines ends in a `print`, the groups are 
 | Type | Lines |
 |---|---|
 | Record table | `drivers = xl("Drivers!B4:J184", headers=True)` |
-| Lookup | The same, then `notes = notes.set_index(notes.columns[0]).iloc[:, 0]`. With fills as keys it stays a Dataframe |
+| Lookup | The same, then `notes = notes.set_index(notes.columns[0]).iloc[:, 0]`. When the keys are fills that were not copied it stays a Dataframe |
 | Cross-tab | The same, then `distances = distances.set_index(distances.columns[0])` |
 | Cross-tab with labels apart | `time_travel = xl("G155:I157", headers=True)`, then `time_travel.index = xl("E156:E157")[0]` |
 | List | `ports = xl("Distances!N5:N7")[0]`, or `.iloc[:, 0]` after `headers=True`. A list along a row ends in `.iloc[0]` |
 | Text | `lyrics = xl("Song!B2:B90")[0].dropna()` |
-| Map | `track = XMap(xl("Track!B1:N33"), "B1")` |
+| Map | `numbers = XMap(xl("Numbers!A1:Y25"), "A1")` |
+| Fill map | The same from the value copy: `track = XMap(xl("'Track values'!B1:N33"), "B1")` |
+| Fills of a value map | A second group of lines: `numbers_fill = XMap(xl("'Numbers fills'!A1:Y25"), "A1")` |
 | Map collection | A dict of such maps: `"Area1": XMap(xl("Area1!A1:P16"), "A1"),` |
 | Table collection | A dict of tables, then `programs = pd.concat(programs, names=["sheet", "row"]).reset_index()`. On one sheet the first name is `group` |
 
@@ -307,7 +331,7 @@ In `vba/block_code.bas`. Every group of lines ends in a `print`, the groups are 
 | Map | `print(f"Map: track \nShape: {track.shape}\n")` |
 | Maps | `print(f"Maps: alphabet \nKeys: {list(alphabet)}\n")` |
 
-A block without a header row is read without `headers=True`. The keys of a collection are the sheet names, or the titles above the blocks when they share a sheet, or numbers. When nothing was found the cell prints "No tables or maps found". The level cells follow LVL-2 to LVL-9.
+A block without a header row is read without `headers=True`. The members of a collection stand in reading order. Their keys are the sheet names, or the titles above the blocks when they share a sheet, or the labels in the first cell of each fill map, or numbers. When nothing was found the cell prints "No tables or maps found". The level cells follow LVL-2 to LVL-9.
 
 ## Where the best guess can be wrong
 
@@ -321,7 +345,7 @@ So the goal is a good first guess, made once. The yellow cell and the level cell
 | Variable names | Titles can be long, repeated, missing or generic | Cuts them to 6 to 15 characters and numbers duplicates | Use the name as given, or rename it in the yellow cell |
 | Argument names for a level | Input headers can be blank, repeated or a sentence | Uses a single `row` argument whenever a header gives no name | Edit the `def` line and the example lines |
 | Which columns are inputs | An author can park hidden answers or notes to the right of the inputs. Lost Instructions does | Takes columns from G up to the first gap wider than two columns | Edit the range in the example line and in the `gamesN` line |
-| What a fill means | A map can use colour with no legend anywhere | Writes the fill's hex code in the copy | Compare against the hex code in Python, or turn the codes into words with a dict |
+| What a fill means | A map can use colour with no key anywhere, or explain it in a sentence | Writes the fill's hex code in the copy | Compare against the hex code in Python, or turn the codes into words with a dict |
 | Repeated blocks | "The same table on 64 sheets" needs the sheets compared with each other | Makes a collection by the rules under [Collections](#collections) | Load the members you need yourself |
 | Example or data | A worked example looks exactly like data | Ignores a block whose title or sheet name contains "Example" | Load it yourself if you need it |
 | Meaning in font colour, borders or pictures | None of these reach `xl()` | Does not read them | Read them by eye |
@@ -330,21 +354,21 @@ So the goal is a good first guess, made once. The yellow cell and the level cell
 
 The practice set already holds the expected answers for most of these tests: 77 delivered templates and the 955 classified blocks of Case Data Types v03, which covers 73 cases.
 
-| ID | Test | Pass when | Result, Dec 15, 2026 |
+| ID | Test | Pass when | Result, Dec 16, 2026 |
 |---|---|---|---|
 | T-1 | The PY-1 scratch test | A VBA-written cell holding 8,000 characters, double quotes and a percent sign calculates | **Passed** |
 | T-2 | Level cells on all 77 cases | Each level's cell address, example range and games range equal those in the delivered practice template | **517 of 525.** The 8 others are Lost Instructions (6), Origami and The Grand Excel Fair (1 each), where the templates have a fix made by hand or inputs no rule would pick. All 525 cells are in the right place, and 315 have the same argument names |
 | T-3 | Bonus rows | On the five sample cases, the same bonus answer cells as in the sample. On the other 72, whose templates have no bonus block, every Bonus or Trivia row in the case has its cell | **Passed.** 384 bonuses in 77 cases |
 | T-4 | Block types on the 265 hand-checked or viewed rows of Case Data Types v03 | Type and range agree on at least 90% of the Tables and Grids rows, and every miss is listed with its reason | **Just short: 239 of 270 (89%).** 259 (96%) are usable as loaded. [The misses](docs/detection-misses.md) |
-| T-5 | The setup cell in Excel, all 77 cases | It runs with no error and prints one line per loaded block | **55 of 77 confirmed in Excel**, with every loaded name present at the end. Then Microsoft's service answered #BLOCKED! and the other 22 could not be calculated. With a stand-in for `xl()` outside Excel, all 77 run and print their 301 blocks |
-| T-6 | Value copies on three fill maps checked by eye, starting with the Track sheet of 24 Hours of Le MEWC | Every cell of the copy holds the legend meaning of the original cell's fill |  |
+| T-5 | The setup cell in Excel, all 77 cases | It runs with no error and prints one line per loaded block | **55 of 77 confirmed in Excel**, with every loaded name present at the end. Then Microsoft's service answered #BLOCKED! and the other 22 could not be calculated. On Dec 16 it still did, so the colour copies are not confirmed in Excel. With a stand-in for `xl()` outside Excel, all 77 run and print their 353 lines, and in 71 of 71 coloured maps Python counts as many cells of each fill as the legend on _blocks |
+| T-6 | Value copies on three fill maps checked by eye, starting with the Track sheet of 24 Hours of Le MEWC | Every cell of the copy holds the legend meaning of the original cell's fill | **Passed**, by comparison instead of by eye: the four copies in the sample files are the same in all 4,436 cells with a value, and so are their 21 legend rows. On all 77 cases, the 98 copied sheets were checked against a separate reading of the original fills |
 | T-7 | The bonus block | Top links, placeholder cells and the spilled check copies match the five samples, and are present and formatted on every other case | **Passed** for links, cells and checks on all 77. The formats were compared on the five samples |
 | T-8 | AG and Hints | Same rows and values as the EFL template produces for the same case | **Passed** against the five samples, cell by cell. On all 77, each of the 10,247 games has its AG row and every hint its formulas. Not compared with EFL output for the same case |
 | T-9 | One case in all three file kinds | The generated Python cells are identical | **Passed.** 107 of 108 Hidden Feedback and Web Practice files give the same cells. In the other, Mzansi Hotel, the file itself gives most games 0 points |
-| T-10 | Timing | The slowest practice case finishes within 15 seconds | **Passed.** 2 seconds is typical and 7 the slowest, with the detection. One earlier run had 11 for the slowest |
+| T-10 | Timing | The slowest practice case finishes within 15 seconds | **Passed.** 2.5 seconds is typical and 9 the slowest, with the detection and the colours. The colours take 0.1 seconds in a typical case and up to 2.5 |
 | T-11 | Bad inputs: a wrong directory, a missing case file, a bad model file name, and No to the overwrite question | A message appears (none is needed after No), and the workbook is unchanged and unsaved | **Passed** |
 | T-12 | Reopening the saved model file | Calculation is automatic | **Passed** |
-| T-13 | The five sample cases | The VBA's output has the same Python cells, names and added sheets as the hand-built ready-to-solve files | Level and bonus cells, AG, Hints and tab order match. 3 of 35 levels have other argument names. The setup cells load the same tables from the same ranges; 3 of their 14 names differ. The value copies wait for the colour work |
+| T-13 | The five sample cases | The VBA's output has the same Python cells, names and added sheets as the hand-built ready-to-solve files | Level and bonus cells, AG, Hints and tab order match. 3 of 35 levels have other argument names. The setup cells load the same tables from the same ranges; 3 of their 14 names differ. The added sheets have the same names, places and contents |
 | T-14 | Current Score on all 77 cases, with every answer correct | The score equals the case's maximum, with no bonus counted twice | **Passed** on the 75 cases that have a score formula |
 
 `tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
@@ -365,7 +389,7 @@ Measured in Excel build 20625 on Dec 15, 2026, with Python cells written and edi
 | The kit | All its cells together take about 0.8 seconds per run |
 | A Python cell gives None | It shows None, but 0 where the author formatted the cell with `0` |
 | Excel is hidden (started by a script) | Python cells still calculate, and the setup's zoom and scroll are kept |
-| Many workbooks calculated in a short time | Python cells show #BLOCKED!. After 55 workbooks in about 15 minutes the block lasted more than 30 minutes, also in a new Excel. Blocked cells stay that way until they are recalculated |
+| Many workbooks calculated in a short time | Python cells show #BLOCKED!. After 55 workbooks in about 15 minutes the block was still there 11 hours later, also in a new Excel, so it may have another cause. Blocked cells stay that way until they are recalculated |
 | A sheet is copied after the last tab, and that tab is hidden | The copy lands before the last visible tab. A Hidden Feedback file ends in a hidden Answers sheet |
 | Versions | Python 3.12.4 on Linux |
 

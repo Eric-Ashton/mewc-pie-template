@@ -108,6 +108,9 @@ Public Sub setup_workbook()
     Err.Clear: Call TimeMark("09 record_levels")
     Call find_case_blocks
     Err.Clear: Call TimeMark("09 find_blocks")
+    Call make_colour_copies
+    Call note_all_doubts
+    Err.Clear: Call TimeMark("09 make_colour_copies")
     Call create_all_games_worksheet
     Err.Clear: Call TimeMark("10 create_all_games_worksheet")
     Call create_hints_sheet
@@ -237,6 +240,14 @@ Private Sub find_case_blocks()
     End If
     Call find_all_blocks(sheets)
     Call name_blocks
+End Sub
+
+' Puts a copy right after its sheet in the list that order_worksheets goes by.
+Public Sub keep_after(ByVal sheet_name As String, ByVal copy_name As String)
+    Dim k As Long
+    For k = 1 To gSourceSheetNames.count
+        If gSourceSheetNames(k) = sheet_name Then gSourceSheetNames.Add copy_name, After:=k: Exit Sub
+    Next k
 End Sub
 
 ' Pin the workbook's Normal style so default column widths stay stable across

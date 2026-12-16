@@ -37,6 +37,8 @@ Public Type Grid
     held() As Byte          ' holds a value, or is merged into a cell that does
     occ() As Byte           ' held or filled
     gone() As Byte          ' already part of a map
+    values_sheet As String  ' copies with the fills written out, made by colour_maps
+    fills_sheet As String
     wide() As Double        ' column widths and row heights in points
     high() As Double
 End Type
@@ -60,6 +62,9 @@ Public Type Block
     note As String
     name As String          ' filled in by block_code
     name_from As String
+    copied As Long          ' VALUES_COPY or FILLS_COPY when colour_maps made a copy
+    fill_name As String     ' the variable that holds its fills
+    colours As String       ' where the words for the fills came from
     loaded_in As String
     unsure As String
 End Type
