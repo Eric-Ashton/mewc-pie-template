@@ -1,0 +1,13 @@
+# Workbooks stay out of the repo. Case files belong to their authors and must never be
+# committed. When the template is ready to publish, add one exception for it here.
+*.xls
+*.xlsx
+*.xlsm
+*.xlsb
+*.docx
+~$*
+*.tmp
+
+__pycache__/
+*.pyc
+.venv/

@@ -1,0 +1,8 @@
+# Text is LF everywhere; VBA modules are CRLF because Excel's VBE importer expects it.
+* text=auto eol=lf
+*.bas text eol=crlf
+
+*.xlsm binary
+*.xlsx binary
+*.docx binary
+*.png  binary
