@@ -1,0 +1,134 @@
+import contextlib
+import io
+import signal
+import sys
+import unittest
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent.parent / "tools")]
+import kit_check
+from kit_loader import KIT, load_kit, run_cell
+
+
+class KitCase(unittest.TestCase):
+    def setUp(self):
+        self.k = load_kit()
+
+    def cell(self, code, name="cell"):
+        heard = io.StringIO()
+        with contextlib.redirect_stdout(heard):
+            run_cell(self.k, code, name)
+        return heard.getvalue()
+
+
+class Files(unittest.TestCase):
+    def test_every_file_fits_in_a_cell(self):
+        for path in KIT.glob("*.py"):
+            self.assertEqual(kit_check.problems(path)[1], [], path.name)
+
+
+class Round(KitCase):
+    def test_halves_go_away_from_zero(self):
+        for value, want in [(2.5, 3), (-2.5, -3), (0.5, 1), (2.4, 2), (7, 7)]:
+            self.assertEqual(self.k["xround"](value), want)
+
+    def test_float_noise_is_removed_first(self):
+        self.assertEqual(self.k["xround"](0.49999999999999994), 1)
+        self.assertEqual(self.k["xround"](1.005, 2), 1.01)
+        self.assertEqual(self.k["xround"](1.1 * 1.1 * 100 - 120.5), 1)
+
+    def test_floor_and_ceiling_survive_noise(self):
+        self.assertEqual(self.k["xround"](0.29 * 100, 0, "f"), 29)
+        self.assertEqual(self.k["xround"](1.1 * 3 * 10, 0, "c"), 33)
+
+    def test_everything_else_passes_through(self):
+        for value in ["A7", None, "", True, False, float("inf")]:
+            self.assertIs(self.k["xround"](value), value)
+        self.assertNotEqual(self.k["xround"](float("nan")), 0)
+
+
+class Run(KitCase):
+    LEVEL = "@xrun\ndef l1(laps):\n    return 100 / laps\n"
+
+    def test_one_failing_game_keeps_the_rest(self):
+        said = self.cell(self.LEVEL + "picks1 = [xround(l1(x)) for x in [4, 0, 5, 'a', 10]]")
+        self.assertEqual(self.k["picks1"], [25, "ERR", 20, "ERR", 10])
+        self.assertIn("l1(0,) failed: ZeroDivisionError", said)
+        self.assertIn("l1('a',) failed: TypeError", said)
+
+    def test_an_inner_level_passes_its_error_up(self):
+        said = self.cell(self.LEVEL + "@xrun\ndef l2(laps):\n    return l1(laps) + 1\npicks2 = [l2(x) for x in [4, 0, 5]]")
+        self.assertEqual(self.k["picks2"], [26, "ERR", 21])
+        self.assertEqual(said.count("failed"), 1)
+
+    def test_a_level_works_again_after_a_failure(self):
+        self.cell(self.LEVEL + "l1(0)")
+        self.cell("answer = l1(4)", "bonus")
+        self.assertEqual(self.k["answer"], 25)
+
+    def test_a_solve_may_reuse_module_names(self):
+        self.cell("time = signal = sys = traceback = functools = 5\n" + self.LEVEL + "picks1 = [l1(x) for x in [4, 0]]")
+        self.assertEqual(self.k["picks1"], [25, "ERR"])
+
+    @unittest.skipUnless(hasattr(signal, "setitimer"), "Windows has no interval timer; Excel's Linux has")
+    def test_endless_games_are_cut_off_and_the_rest_still_run(self):
+        self.k["XBUDGET"] = 1
+        self.cell("@xrun\ndef l3(x):\n    while x < 3: pass\n    return x\npicks3 = [l3(x) for x in [1, 5, 2, 6, 0, 7]]")
+        self.assertEqual(self.k["picks3"], ["ERR", 5, "ERR", 6, "ERR", 7])
+
+
+class Addresses(KitCase):
+    def test_address_is_text_and_tuple(self):
+        ad = self.k["XAd"]("AA54")
+        self.assertEqual((ad, ad.row, ad.col, str(ad)), ("AA54", 54, 27, "AA54"))
+        self.assertEqual(str(ad.go("↗", 2)), "AC52")
+        self.assertEqual(self.k["xcol"](27), "AA")
+
+    def test_distance(self):
+        for diag, want in [(1, 4), (0, 7), (-1, 5)]:
+            self.assertEqual(self.k["xdist"]("A1", "D5", diag), want)
+
+    def test_range(self):
+        rng = self.k["XRng"]("C5:B4")
+        self.assertEqual((str(rng), rng.shape, "B5" in rng, "D5" in rng), ("B4:C5", (2, 2), True, False))
+
+
+class Maps(KitCase):
+    def setUp(self):
+        super().setUp()
+        self.m = self.k["XMap"]([["S", None, "#"], ["#", None, "#"], [None, None, "E"]], "C3")
+
+    def test_lookup_uses_sheet_addresses(self):
+        self.assertEqual((self.m["C3"], self.m["E5"], self.m["A1"], str(self.m.rng)), ("S", "E", None, "C3:E5"))
+        self.assertEqual(self.m.find("E"), ["E5"])
+
+    def test_route_goes_round_walls(self):
+        costs = self.m.costs("C3", block="#")
+        self.assertEqual(costs["E5"], 4)
+        self.assertEqual([str(ad) for ad in costs.route("E5")], ["C3", "D3", "D4", "D5", "E5"])
+
+    def test_fill_walk_and_groups(self):
+        grid = self.k["xgrid"]("a,a,b;b,a,b;b,b,b")
+        self.assertEqual(grid.fill("A1"), ["A1", "B1", "B2"])
+        self.assertEqual([len(group) for group in grid.groups()], [6, 3])
+        self.assertEqual([str(ad) for ad in grid.walk("A1", "→2 ↓")], ["A1", "B1", "C1", "C2"])
+
+    def test_turn_and_mirror(self):
+        grid = self.k["xgrid"]("1,2;3,4")
+        self.assertEqual(grid.rot().a.tolist(), [[3, 1], [4, 2]])
+        self.assertEqual(grid.flip("|").a.tolist(), [[2, 1], [4, 3]])
+
+
+class Text(KitCase):
+    def test_numbers_numerals_and_emoji(self):
+        self.assertEqual(self.k["xnums"]("25.5km in -3 to 3-1"), [25.5, -3, 3, 1])
+        self.assertEqual((self.k["xroman"](1994), self.k["xroman"]("MCMXCIV")), ("MCMXCIV", 1994))
+        self.assertEqual(self.k["xchars"]("a👍🏽b"), ["a", "👍🏽", "b"])
+
+    def test_approximate_match(self):
+        self.assertEqual(self.k["xapprox"](25, {10: "low", 20: "mid", 30: "high"}), "mid")
+        self.assertIsNone(self.k["xapprox"](5, [10, 20]))
+
+
+if __name__ == "__main__":
+    unittest.main()
