@@ -1,10 +1,28 @@
-# PiE template setup in VBA: requirements v01
+# PiE template: requirements
 
-Dec 15, 2026 · Eric Ashton
+Eric Ashton · started Dec 15, 2026. This is a working document: it changes with the code, in the same commit, and Git holds its history. Nothing in it is final.
+
+## Status
+
+| Part | State |
+|---|---|
+| Writing Python cells from VBA (PY-1, PY-5) | Done and tested in Excel: `vba/python_cells.bas` |
+| Python kit (KIT requirements) | Done: `kit/`, with tests |
+| Setup steps that follow fixed rules: import, row labels, level cells, bonus block, AG, Hints | Next |
+| [Detection rules](#detection-rules) and the block classifier | To be written |
+| Colour work | After the classifier |
+| DebugPython, guess-and-check, level data table | Not started |
+
+### Open questions
+
+- **Automatic or Partial calculation (PREP-6, LOG-3).** Automatic is the decision so far, made on the belief that Excel always re-runs every Python cell. In Partial mode it does not: see [What Excel does](#what-excel-does).
+- **How much the detection should attempt.** The aim is to find every table and map. If that proves too hard, the fallback is to lower the aim, not to ask questions during the run.
+
+## Overview
 
 The setup is one VBA run that turns a case workbook into a "template ready to solve" file at the start of a round, with no AI tool involved. It keeps the EFL template's Prep inputs, import, row classification, AG sheet and Hints sheet. It replaces the level tabs with Python skeleton cells on the Case sheet, and it adds a pass that finds and names every table and map so the setup cell can load them.
 
-The setup runs once, with no questions and no second pass. It makes its best guess at every table, map and level, and that guess is the starting point. Whatever it gets wrong is fixed afterwards in Python: delete the lines you do not like in the yellow cell and write your own.
+The setup runs once, with no second pass and no question except whether to overwrite an existing file. It makes its best guess at every table, map and level, and that guess is the starting point. Whatever it gets wrong is fixed afterwards in Python: delete the lines you do not like in the yellow cell and write your own.
 
 ## Purpose and scope
 
@@ -14,13 +32,13 @@ The measure of success is time. After the run, the first thing you type should b
 |---|---|
 | Prep inputs, validation, backup and Save As, as the EFL template does them today | Solving anything, or choosing how to solve it |
 | Importing the case sheets and classifying each row of the Case sheet | Level tabs `_L1` to `_L7` and their alignment and links. The PiE template has none |
-| Classifying every data block on every sheet as a table, lookup, map or something to ignore | The Python kit's code. It is written already, and the setup only places it on Prep |
+| Classifying every data block on every sheet as a table, lookup, map or something to ignore | The Python kit's code. It has its own requirements (KIT), and the setup only checks that it is on Prep |
 | Colour work: reading legends, and making copies of maps whose meaning is in the fills | The LAMBDA library. The PiE template carries none |
 | Writing the Python cells: the setup cell, a skeleton per level and a placeholder per bonus | A second pass. The setup is not re-run, and it has no settings for correcting its guesses |
 | The bonus block at the bottom of the Case sheet, the AG sheet and the Hints sheet | Building DebugPython, guess-and-check and the level data table. The template must have them (MAC requirements), but they are not part of the setup run |
 | An error log and stage timings, as today |  |
 
-Writing Python cells from VBA is already proven. Your older module `python_code_writers.bas` writes working cells with `Range.Formula2 = "=PY(""code"", 1)"`, using `Chr(10)` for line breaks and 0 or 1 for the return type. Microsoft documents the same `=PY(python_code, return_type)` form for add-ins (PY function). Requirement PY-1 is therefore a short test of the details that module does not exercise, not a test of whether the approach works.
+Python cells are written with `Range.Formula2 = "=PY(""code"", 1)"`, with line feeds for line breaks and 0 or 1 for the return type. Microsoft documents the same form for add-ins (PY function), and it is tested at full size in Excel (PY-1).
 
 ## Inputs and outputs
 
@@ -38,7 +56,7 @@ The output is one workbook, saved under the C3 name in the C1 directory.
 
 | Sheet | Content after setup |
 |---|---|
-| Prep | Your inputs, the Setup button, the reference tables and the Python kit in A36 to A43 |
+| Prep | Your inputs, the Setup button, the reference tables and the Python kit from A36 down |
 | Case | The author's sheet, plus one yellow setup cell, one Python skeleton cell per level, and the bonus block copied to the bottom |
 | AG | One row per game across all levels, as in the EFL template |
 | Hints | The hint tracker, as in the EFL template |
@@ -55,8 +73,8 @@ The run follows the order of `setup_workbook` in `setup_workbook_subs.bas`. Seve
 
 | Step | Stage | EFL sub today | In the PiE setup |
 |---|---|---|---|
-| 1 | Check the three Prep inputs before anything is saved | `setup_inputs_valid` | Reused |
-| 2 | Back up any existing model file, Save As, open the case read-only, copy its sheets in | `import_case` | Reused |
+| 1 | Check the three Prep inputs before anything is saved | `case_inputs_valid` | Reused, plus a check of the model file name |
+| 2 | Back up any existing model file, Save As, open the case read-only, copy its sheets in | `import_case` | Reused, including its question before overwriting |
 | 3 | Pin the Normal style and restore column widths | `set_normal_style` | Reused |
 | 4 | Label every row of the Case sheet: instructions, level header, example, question, bonus | `classify_rows` | Reused. Its labels drive steps 8 to 11 |
 | 5 | Find and classify every data block on every sheet | None | New (DATA requirements) |
@@ -73,29 +91,40 @@ Dropped: `create_level_worksheets`, `align_level_worksheets` and `create_interna
 
 ## Requirements
 
-Each requirement has an ID so it can be ticked off in testing. "Must" means the template is not usable without it. The rules behind the DATA and COL groups are in Detection rules, and the exact text of every generated cell is in Generated code.
+Each requirement has an ID so it can be ticked off in testing. "Must" means the template is not usable without it. The rules behind the DATA and COL groups will be in [Detection rules](#detection-rules), and the exact text of every generated cell in [Generated code](#generated-code). Neither is written yet.
 
 ### Python cells
 
 | ID | Requirement | Priority |
 |---|---|---|
-| PY-1 | Python cells are written through `Range.Formula2` as `=PY("code", type)`, the way `python_code_writers.bas` does. A scratch test first settles what that module does not exercise: code of 8,000 characters, and double quotes and percent signs inside the code | Must |
-| PY-2 | The kit cells sit on Prep in A36 to A43 and return Python objects. The setup checks they are present and that Prep is the first tab, because Python cells run sheet by sheet in tab order | Must |
-| PY-3 | No generated cell exceeds the 8,192-character limit. A setup cell that would exceed 7,500 characters is split into a second cell directly below | Must |
+| PY-1 | Python cells are written through `Range.Formula2` as `=PY("code", type)`. **Tested in Excel on Dec 15, 2026:** code of 8,000 characters, double quotes, percent signs and emoji all calculate, and `Formula2` reads the same code back | Must |
+| PY-2 | The kit cells sit on Prep from A36 down, one per file in `kit/` in name order, and return Python objects. The setup checks they are present and that Prep is the first tab, because Python cells run sheet by sheet in tab order | Must |
+| PY-3 | No formula exceeds 8,192 characters, counted after its double quotes are doubled. Kit cells stop at 7,500 to leave room for edits (`tools/kit_check.py`), and a setup cell that would pass 7,500 is split into a second cell directly below | Must |
 | PY-4 | Level and bonus cells return Excel values. The setup cell returns a Python object | Must |
-| PY-5 | Every Python cell is written by one helper. It takes plain Python text with ordinary double quotes, doubles them, wraps the text in `=PY("...", type)` and assigns it to `Formula2`. No other code writes a Python cell | Must |
+| PY-5 | Every Python cell is written by one helper, `write_python_cell` in `vba/python_cells.bas`. It takes plain Python text with ordinary double quotes, doubles them, wraps the text in `=PY("...",type)` and assigns it to `Formula2`. No other code writes a Python cell | Must |
+
+### Python kit
+
+| ID | Requirement | Priority |
+|---|---|---|
+| KIT-1 | The kit is kept as text, one `.py` file per Prep cell in `kit/`. The files are the source and the workbook is a copy of them. `load_kit` writes them to Prep | Must |
+| KIT-2 | One failing game never costs the others. `@xrun` gives a failed game the answer "ERR", prints what failed and carries on. An error inside another level's function passes up to the level being solved | Must |
+| KIT-3 | One slow game never costs the others. Excel stops a cell after 30 seconds and the whole level is lost, so `@xrun` lets one game use at most a quarter of what is left of 25 seconds | Must |
+| KIT-4 | `xround` rounds to 15 significant digits first, then to the places asked for with halves away from zero, so it agrees with Excel where Python's floats do not. Text, blanks, TRUE and FALSE pass through unchanged | Must |
+| KIT-5 | Every public name in the kit starts with x or X, so a solve can use ordinary names freely. A solve that names a variable `time` must not break `@xrun` | Must |
+| KIT-6 | A change to the kit passes its tests and gives the same answers on the solved practice files (`tools/replay_solves.py`) | Must |
 
 ### Prep and files
 
 | ID | Requirement | Priority |
 |---|---|---|
 | PREP-1 | The three inputs are in C1 to C3 | Must |
-| PREP-2 | The inputs are checked before anything else, with the same checks and messages as `setup_inputs_valid`. A wrong directory, a missing case file or a bad model file name stops the run with a message, and the workbook is left exactly as it was: nothing saved and nothing half built | Must |
-| PREP-3 | An existing model file is backed up before it is overwritten, and the author's case file is opened read-only and never saved | Must |
+| PREP-2 | The inputs are checked before anything else. The folder and case file checks and their messages come from `case_inputs_valid`. The model file name check is new: the name is filled in, is a valid file name ending in .xlsm, and is not the case file or the template itself. Any failure stops the run with a message, and the workbook is left exactly as it was: nothing saved and nothing half built | Must |
+| PREP-3 | If the model file already exists, the setup asks before overwriting it. Yes backs it up first. No stops the run with nothing saved or changed. The author's case file is opened read-only and never saved | Must |
 | PREP-4 | The finished workbook contains no LAMBDA: no Lamb sheet, no defined name holding a LAMBDA, and no formula written by the setup that calls one | Must |
 | PREP-5 | Prep has one button, Setup, which runs the whole sequence once. It is the form-control button already on your PiE Prep sheet, over P1 to S3. It is the only button in the template outside the guess-and-check sheets | Must |
 | PREP-6 | The model file is saved with calculation set to automatic, so it opens that way the next time | Must |
-| PREP-7 | The setup asks no questions and has no settings beyond the three inputs | Must |
+| PREP-7 | The setup asks nothing except the overwrite question (PREP-3), and has no settings beyond the three inputs | Must |
 
 ### Case sheet
 
@@ -136,7 +165,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | SET-2 | It holds one group of lines per block whose scope is whole case or intro and whose type is Record table, Lookup, Cross-tab, List, Text, Table collection, Map or Map collection. Blocks come in tab order | Must |
 | SET-3 | Each group ends with a `print` naming the kind, the variable and its headers, keys or shape, as the practice files do | Must |
 | SET-4 | Maps are written as `XMap(xl(range), "first cell")`, and map collections as a dict of them. A table collection is a dict of tables | Must |
-| SET-5 | Example and Ignore blocks produce no code. They appear only on the Blocks sheet | Must |
+| SET-5 | Example and Ignore blocks produce no code. They appear only on the _blocks sheet | Must |
 | SET-6 | Variable names follow the naming rules: 6 to 12 characters as the aim, up to 15 sooner than under 6 and never more than 15, whole words, and a numeral on a duplicate. They never equal a Python keyword or built-in, a kit name, `l1` to `l9`, or a `games` or `picks` name | Must |
 
 ### Level skeletons
@@ -147,7 +176,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | LVL-2 | The cell starts with `#Level n`, then loads any in-line tables (LVL-9), then reads the example row into example variables | Must |
 | LVL-3 | A level with one to three input columns gets one named argument per column, named from the column header by the naming rules. A level with four or more gets a single `row` argument | Must |
 | LVL-4 | Then come `@xrun`, `def ln(...):`, an empty `return`, and a `print` of the function on the example | Must |
-| LVL-5 | The cell ends with `gamesN`, `picksN` and `picksN`, with every answer wrapped in `xround` | Must |
+| LVL-5 | The cell ends with `gamesN`, `picksN` and `picksN`, with every answer wrapped in `xround`. The default is no decimals; a level that needs some is changed by hand, as in `xround(l1(x), 2)` | Must |
 | LVL-6 | `gamesN` is a column read with `[0]` for one input column and `.values` for several | Must |
 | LVL-7 | A level with no example row uses its first game row as the example. A level with several example rows prints the function over all of them | Must |
 | LVL-8 | The level's answer cells are confirmed empty before the cell is written, so the spill cannot be blocked | Must |
@@ -211,6 +240,14 @@ What happens to each module of the EFL template.
 | `utility_functions` | Kept, mostly as backup |
 | `utility_subs` | Kept, mostly as backup |
 
+## Detection rules
+
+To be written. These will say how the VBA splits a sheet into blocks, scores each block as a table, lookup, map or other type, finds colour keys and names variables. The starting point is the "How to recognise it" column of Case Data Types v03, whose 955 classified blocks are the answer key (T-4).
+
+## Generated code
+
+To be written from the five sample files, which hold the exact text of every kind of cell.
+
 ## Where the best guess can be wrong
 
 The practice templates were not built by rules alone, and the VBA will not match them by rules alone. Three parts had human or AI judgement in them: the block types came from Case Data Types v03, where 265 of the 955 rows were viewed or corrected by hand; the argument names of each level were chosen case by case; and three cases needed a one-off fix (level ranges in Origami and Lake Constance, input columns in Lost Instructions).
@@ -234,26 +271,42 @@ The practice set already holds the expected answers for most of these tests: 77 
 
 | ID | Test | Pass when |
 |---|---|---|
-| T-1 | The PY-1 scratch test | A VBA-written cell holding 8,000 characters, double quotes and a percent sign calculates |
+| T-1 | The PY-1 scratch test. **Passed Dec 15, 2026** | A VBA-written cell holding 8,000 characters, double quotes and a percent sign calculates |
 | T-2 | Level cells on all 77 cases | Each level's cell address, example range and games range equal those in the delivered practice template |
-| T-3 | Bonus rows on all 77 cases | The same bonus answer cells are found as in the delivered template |
+| T-3 | Bonus rows | On the five sample cases, the same bonus answer cells as in the sample. On the other 72, whose templates have no bonus block, every Bonus or Trivia row in the case has its cell |
 | T-4 | Block types on the 265 hand-checked or viewed rows of Case Data Types v03 | Type and range agree on at least 90% of the Tables and Grids rows, and every miss is listed with its reason |
 | T-5 | The setup cell in Excel, all 77 cases | It runs with no error and prints one line per loaded block |
 | T-6 | Value copies on three fill maps checked by eye, starting with the Track sheet of 24 Hours of Le MEWC | Every cell of the copy holds the legend meaning of the original cell's fill |
-| T-7 | The bonus block | Top links, placeholder cells and the spilled check copies are present and formatted on every case |
+| T-7 | The bonus block | Top links, placeholder cells and the spilled check copies match the five samples, and are present and formatted on every other case |
 | T-8 | AG and Hints | Same rows and values as the EFL template produces for the same case |
 | T-9 | One case in all three file kinds | The generated Python cells are identical |
 | T-10 | Timing | The slowest practice case finishes within 15 seconds |
-| T-11 | Bad inputs: a wrong directory, a missing case file, a bad model file name | A message appears, and the workbook is unchanged and unsaved |
+| T-11 | Bad inputs: a wrong directory, a missing case file, a bad model file name, and No to the overwrite question | A message appears (none is needed after No), and the workbook is unchanged and unsaved |
 | T-12 | Reopening the saved model file | Calculation is automatic |
 | T-13 | The five sample cases | The VBA's output has the same Python cells, names and added sheets as the hand-built ready-to-solve files |
 | T-14 | Current Score on all 77 cases, with every answer correct | The score equals the case's maximum, with no bonus counted twice |
 
 T-2 to T-4 can run unattended from a test macro that loops over the practice folders. T-5 onwards need Excel with Python and someone looking.
 
+## What Excel does
+
+Measured in Excel build 20625 on Dec 15, 2026, with Python cells written and edited from VBA.
+
+| Situation | What happens |
+|---|---|
+| A formula of 8,192 characters | Works. At 8,193 the write fails with the misleading error "Out of memory" |
+| A cell runs for 30 seconds | It stops with #TIMEOUT!. The limit is per cell: two 20-second cells in a row both finish |
+| An error in one cell | Later cells still run, but names the failed cell had not reached yet do not exist |
+| Automatic mode: an existing Python cell is edited, or a cell that `xl()` reads changes | Every Python cell runs again from the top, and all variables are cleared first |
+| Automatic mode: typing in a cell no Python reads | Nothing runs |
+| Partial mode: a Python cell is edited | Only that cell runs. It can use everything the cells above defined, and ordinary formulas that read its answers update |
+| Partial mode: a cell above is edited, or an input changes | Cells below keep their old answers until they are edited or F9 is pressed. F9 clears the variables and runs everything |
+| The kit | All its cells together take about 0.8 seconds per run |
+| Versions | Python 3.12.4 on Linux |
+
 ## Sample files
 
-Five practice cases are built by hand in this format, each as a pair: the file the setup should leave, and the same file after an expert solve. They are in the case folders of Practice Set - 2027.
+Five practice cases are built by hand in this format, each as a pair: the file the setup should leave, and the same file after an expert solve. They are in the case folders of Practice Set - 2027, which is not in this repo: case files belong to their authors.
 
 | Case | Ready to solve | Solve complete | What it shows |
 |---|---|---|---|
@@ -268,4 +321,4 @@ Five practice cases are built by hand in this format, each as a pair: the file t
 | In Excel, on the 24 Hours ready-to-solve file | Comment-only bonus cells and the links to them display None. `=F33:F37` in F365 spills the five check icons. Hints lists all 18 hints |
 | Outside Excel, all ten files | Every Python cell runs without error in an emulator, and each solve-complete file scores 1,250 of 1,250 |
 
-The samples hold no VBA. Their Setup button has no macro, the macros of MAC-1 to MAC-5 are absent, and PY-1 is untested. Their block types and ranges came from Case Data Types v03, not from a classifier; the three 24 Hours blocks that needed hand correction there are marked uncertain on its _blocks sheet. ErrorLog lists the stages without timings.
+The samples hold no VBA. Their Setup button has no macro, and the macros of MAC-1 to MAC-5 are absent. They carry the first version of the kit, in eight cells. Their block types and ranges came from Case Data Types v03, not from a classifier; the three 24 Hours blocks that needed hand correction there are marked uncertain on its _blocks sheet. ErrorLog lists the stages without timings.
