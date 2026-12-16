@@ -12,7 +12,8 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | [Detection rules](#detection-rules): finding, typing, naming and loading every table and map | Done: `vba/find_blocks.bas` and `vba/block_code.bas`. On the 270 classified tables and maps, 259 load usable ([what it gets wrong](docs/detection-misses.md)) |
 | [Colours](#colours): reading colour keys, and copies of maps whose meaning is in the fills | Done: `vba/colour_maps.bas`. 71 of the 85 maps and sets of maps in the practice cases have a copy, 25 of them with words from a colour key |
 | [DebugPython](#debug-copies), on Ctrl+Shift+Q | Done: `vba/debug_python.bas` and `kit/10_debug.py`. Not yet run by Python in Excel itself, which is blocked on the test computer |
-| Guess-and-check, level data table | Next |
+| [Guess-and-check](docs/guess-and-check.md), from a cell on the Case sheet | Done: `vba/guess_and_check.bas` and `vba/gc_buttons.bas` |
+| Level data table | Next |
 
 ## Overview
 
@@ -218,7 +219,7 @@ These are listed so the template is complete. They are built separately from the
 |---|---|---|
 | MAC-1 | DebugPython is a VBA sub on Ctrl+Shift+Q. With a Python cell selected, or one of its answers, it writes a debug copy of the code into the first empty cell going straight up. Pressed again after an edit, it replaces that copy. The whole code stands in a traceback `try` block, so an error anywhere in the cell is reported. Inside the level function it prints each assignment and each `return`: the line itself, then the line with its values. The line that plays all the games is commented out, so the prints cover the example. The rules are under [Debug copies](#debug-copies) | Must |
 | MAC-2 | Ctrl+Shift+Q is the only keyboard shortcut in the template. The four EFL shortcuts are removed. Their subs may stay in the workbook as backup | Must |
-| MAC-3 | Guess-and-check keeps its two entry points, `create_gc_sheet` and `create_gc_sheet_alt`, and its feedback buttons. It is started from the Case sheet with one cell selected inside a level's table, and it builds its sheet for that level. It does not need a level tab | Must |
+| MAC-3 | Guess-and-check keeps its two entry points, `create_gc_sheet` and `create_gc_sheet_alt`, and its feedback buttons. It is started from the Case sheet with one cell selected anywhere in a level, and it builds its sheet for that level. It does not need a level tab. A level whose example answer is not a single number gets a message and no sheet. The rules are in [docs/guess-and-check.md](docs/guess-and-check.md) | Must |
 | MAC-4 | The level data table works as in the current template: `create_MEWC_level_table` builds its what-if sheet from a level's input range selected on the Case sheet | Must |
 | MAC-5 | DebugPython, guess-and-check and the level data table do not call a LAMBDA | Must |
 
@@ -230,7 +231,7 @@ What happens to each module of the EFL template.
 |---|---|
 | `button_subs` | Deleted. Setup is the only button outside the guess-and-check sheets |
 | `formula_shortcuts` | Replaced by `debug_python`. The shortcut Ctrl+Shift+Q is stored with the macro itself, so every copy of the workbook has it. The four EFL shortcuts are removed |
-| `gc_buttons` | Kept |
+| `gc_buttons` | Kept. Its messages go through `gc_say`, so a test in hidden Excel does not wait for a click |
 | `guess_and_check` | Kept, and revised to start from the level selected on the Case sheet (MAC-3) |
 | `maze_solver_color` | Kept as backup |
 | `setup_workbook_subs` | Edited for the PiE structure: no level tabs, AG and Hints kept, and everything in this document |
@@ -391,6 +392,7 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-13 | The five sample cases | The VBA's output has the same Python cells, names and added sheets as the hand-built ready-to-solve files | Level and bonus cells, AG, Hints and tab order match. 3 of 35 levels have other argument names. The setup cells load the same tables from the same ranges; 3 of their 14 names differ. The added sheets have the same names, places and contents |
 | T-14 | Current Score on all 77 cases, with every answer correct | The score equals the case's maximum, with no bonus counted twice | **Passed** on the 75 cases that have a score formula |
 | T-15 | Debug copies of all 2,150 Python cells in 124 solved practice workbooks | Every copy that fits is valid Python, no added print fails, and no answer changes | **Passed** outside Excel, with a stand-in for `xl()`. 1,522 solve cells give the same answer after their debug copy has run, and also with the prints in place. Another 11 cannot run outside Excel, with or without a copy. 16 copies reach the limit of 500 prints. The example in Plans for PiE Template comes out the same, except for the marker line, the three lines for `xdebug`, and two spaces at the ends of lines. The macro was pressed twice on three levels of four cases in Excel |
+| T-16 | Guess-and-check on the practice cases, with every row of every level selected in turn, and simulated rounds against the answer keys | The right level, games, points, examples and hints are read. The guesses are those of the EFL version, unless a rule was changed on purpose | **Passed** in hidden Excel. All 525 levels are read right from each of their 21,501 rows: 365 with number answers get a sheet, the other 160 the message. The 221 levels with a number key were played for 12 rounds. The guesses are the same as in the EFL version on 213 levels with the score of the level, and on 212 with a tick per game. The others differ on purpose: the EFL version missed hints with a thousands separator or a missing space, guessed nothing when the bounds of a hint were reversed, lost the last digit of some decimals, and stopped with an error above 2 billion. A sheet takes 0.1 to 0.6 seconds. The buttons were not clicked by hand |
 
 `tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
 
