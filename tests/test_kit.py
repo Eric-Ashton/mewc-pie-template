@@ -3,6 +3,7 @@ import io
 import re
 import signal
 import sys
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -129,6 +130,36 @@ class Text(KitCase):
     def test_approximate_match(self):
         self.assertEqual(self.k["xapprox"](25, {10: "low", 20: "mid", 30: "high"}), "mid")
         self.assertIsNone(self.k["xapprox"](5, [10, 20]))
+
+
+class Debug(unittest.TestCase):
+    def setUp(self):
+        self.space = load_kit()
+
+    def debug(self, body):
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            run_cell(self.space, "import traceback\nprint = xdebug(globals())\ntry:\n" + textwrap.indent(body, "    ")
+                     + "\nexcept Exception:\n    print(traceback.format_exc())\nfinally:\n    print.restore()\n", "debug copy")
+        return shown.getvalue()
+
+    def test_every_variable_is_put_back(self):
+        run_cell(self.space, "team = pd.DataFrame({'xp': [1, 2]})\nstock = {'a': [1]}\nland = XMap([[1, 2], [3, 4]], 'B2')")
+        shown = self.debug("team['xp'] += 5\nstock['a'].append(2)\nland['B2'] = 9\nnew = 1\nprint(team['xp'].tolist(), stock, land['B2'])")
+        self.assertEqual(shown.strip(), "[6, 7] {'a': [1, 2]} 9")
+        self.assertEqual((self.space["team"]["xp"].tolist(), self.space["stock"], self.space["land"]["B2"]), ([1, 2], {"a": [1]}, 1))
+        self.assertNotIn("new", self.space)
+        self.assertNotIn("print", self.space)
+
+    def test_endless_prints_stop_also_inside_xrun(self):
+        shown = self.debug("@xrun\ndef l1(a):\n    while True:\n        print(a)\nprint(l1(7))")
+        self.assertEqual(shown.count("7\n"), 500)
+        self.assertIn("stopped after 500 prints", shown)
+
+    def test_a_copy_that_excel_cut_off_is_cleaned_up_by_the_next(self):
+        run_cell(self.space, "stock = [1]\nprint = xdebug(globals())\nstock.append(2)", "cut off")
+        self.assertEqual(self.debug("print(stock)").strip(), "[1]")
+        self.assertEqual(self.space["stock"], [1])
 
 
 class SetupNames(unittest.TestCase):
