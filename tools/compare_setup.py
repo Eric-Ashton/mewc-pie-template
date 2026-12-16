@@ -6,7 +6,7 @@
 
 A level matches when its cell, example cells, games range and loop are the same. Argument
 names are counted apart, because the practice templates chose them by hand. Tables loaded
-inside a level cell are left out until Setup writes them.
+inside a level cell are not compared; score_blocks.py checks those.
 """
 import html
 import re

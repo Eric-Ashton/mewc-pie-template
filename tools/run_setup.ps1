@@ -12,10 +12,21 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Template) { $Template = Join-Path (Split-Path $PSScriptRoot) 'template\MEWC PiE Template.xlsm' }
+# Excel refuses calls for a moment while it is busy starting or saving. Try again then.
+function Wait-Excel([scriptblock] $Action) {
+    for ($try = 1; ; $try++) {
+        try {
+            $result = & $Action
+            if ($null -ne $result) { return $result }
+        }
+        catch { if ($try -ge 20) { throw } }
+        if ($try -ge 20) { throw 'Excel did not answer.' }
+        Start-Sleep -Milliseconds 500
+    }
+}
 $excel = New-Object -ComObject Excel.Application
 try {
-    $excel.DisplayAlerts = $false
-    $excel.AutomationSecurity = 1
+    [void](Wait-Excel { $excel.DisplayAlerts = $false; $excel.AutomationSecurity = 1; $excel.Version })
     foreach ($line in Get-Content $List -Encoding UTF8) {
         $case, $short = $line.Split('|')
         $folder = Join-Path $Out $short
@@ -25,8 +36,8 @@ try {
         # A model file left from an earlier run would bring up the overwrite question
         if (Test-Path -LiteralPath "$folder\$model") { Remove-Item -LiteralPath "$folder\$model" }
 
-        $book = $excel.Workbooks.Open($Template)
-        $prep = $book.Worksheets.Item('Prep')
+        $book = Wait-Excel { $excel.Workbooks.Open($Template) }
+        $prep = Wait-Excel { $book.Worksheets.Item('Prep') }
         $prep.Range('C1').Value2 = $folder
         $prep.Range('C2').Value2 = [IO.Path]::GetFileName($case)
         $prep.Range('C3').Value2 = $model
@@ -36,7 +47,7 @@ try {
         $watch = [Diagnostics.Stopwatch]::StartNew()
         [void]$excel.Run("'$($book.Name)'!setup_workbook")
         $seconds = $watch.Elapsed.TotalSeconds
-        $log = $book.Worksheets.Item('ErrorLog')
+        $log = Wait-Excel { $book.Worksheets.Item('ErrorLog') }
         $last = $log.Cells.Item($log.Rows.Count, 1).End(-4162).Row
         $messages = for ($r = 2; $r -le $last; $r++) { "$($log.Cells.Item($r, 2).Text): $($log.Cells.Item($r, 4).Text)" }
         '{0}: {1:n1}s | {2}' -f $short, $seconds, ($messages -join ' ; ')
@@ -44,6 +55,6 @@ try {
     }
 }
 finally {
-    $excel.Quit()
+    [void](Wait-Excel { $excel.Quit(); 1 })
     [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel)
 }

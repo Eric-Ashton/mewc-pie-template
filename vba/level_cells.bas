@@ -127,27 +127,78 @@ End Function
 
 ' It goes in the blank row under the "Questions" heading, just above Level 1. The
 ' heading is found from below: Level 1's title is the first text under a blank row
-' that follows another heading.
+' that follows another heading. block_code writes what goes in it.
 Public Sub write_setup_cell()
-    Dim r As Long, bonus_end As Long, heading As Long
+    Dim heading As Long
     On Error GoTo ErrorHandler
-    For r = first_header_row() - 1 To 1 Step -1
-        If case_copy.Cells(r, 1).Value = "Bonus Question" Then bonus_end = r: Exit For
-    Next r
-    For r = bonus_end + 1 To first_header_row() - 1
-        If Len(Trim$(case_copy.Cells(r, 2).Text)) > 0 Then heading = r: Exit For
-    Next r
+    heading = questions_heading()
     If heading = 0 Or Len(Trim$(case_worksheet.Cells(heading + 1, 2).Text)) > 0 Then
         Err.Raise vbObjectError + 531, , "No blank row under a Questions heading above Level 1."
     End If
-    With case_worksheet.Cells(heading + 1, 2)
-        write_python_cell .Cells(1, 1), "#Setup Data", True
-        .Interior.Color = RGB(255, 255, 0)
-    End With
+    Call write_setup_code(case_worksheet.Cells(heading + 1, 2))
     Exit Sub
 ErrorHandler:
     Call LogError(Err.Number, Err.Description, "write_setup_cell")
 End Sub
+
+Private Function questions_heading() As Long
+    Dim r As Long, bonus_end As Long
+    For r = first_header_row() - 1 To 1 Step -1
+        If case_copy.Cells(r, 1).Value = "Bonus Question" Then bonus_end = r: Exit For
+    Next r
+    For r = bonus_end + 1 To first_header_row() - 1
+        If Len(Trim$(case_copy.Cells(r, 2).Text)) > 0 Then questions_heading = r: Exit For
+    Next r
+End Function
+
+' === What find_blocks and block_code ask about the levels ======================
+
+' The level's table: its header down to its last game, from column B to its last input.
+Public Function level_box(ByVal n As Long) As Box
+    With levels(n)
+        level_box.r0 = .header_row: level_box.c0 = 2: level_box.r1 = .last_game
+        If .col_count > 0 Then level_box.c1 = .cols(.col_count)
+    End With
+End Function
+
+' Whose instructions a row of the Case sheet belongs to: n for Level n, -1 above the
+' Questions heading, 0 below the last level.
+Public Function level_at(ByVal r As Long) As Long
+    Dim n As Long
+    If r <= questions_heading() Then level_at = -1: Exit Function
+    For n = 1 To number_of_levels
+        If r <= levels(n).last_game Then level_at = n: Exit Function
+    Next n
+End Function
+
+Public Function level_cell(ByVal n As Long) As String
+    If levels(n).first_game > 0 Then level_cell = "E" & levels(n).first_game
+End Function
+
+' Every argument name in use, as "|driver|team|". A level cell sets these as variables,
+' so a table must not have one of them as its name.
+Public Function input_names() As String
+    Dim n As Long, i As Long, names() As String, width As Long
+    input_names = "|row|"
+    For n = 1 To number_of_levels
+        If levels(n).first_game > 0 Then
+            width = IIf(levels(n).whole_block, levels(n).cols(levels(n).col_count) - levels(n).cols(1) + 1, levels(n).col_count)
+            If name_inputs(levels(n), width, names) Then
+                For i = 1 To width: input_names = input_names & names(i) & "|": Next i
+            End If
+        End If
+    Next n
+End Function
+
+' What the _blocks sheet says about a level.
+Public Function level_note(ByVal n As Long) As String
+    With levels(n)
+        If .first_game = 0 Then level_note = "no game rows found": Exit Function
+        level_note = .last_game - .first_game + 1 & " games in rows " & .first_game & " to " & .last_game & _
+            IIf(.first_example > 0, "; example row " & .first_example, "; no example row") & _
+            "; inputs " & input_range(levels(n), .first_game, .last_game) & "; function l" & n & ", inputs kept in games" & n
+    End With
+End Function
 
 ' === Level cells ==============================================================
 
@@ -182,7 +233,7 @@ Private Function level_code(ByVal n As Long) As String
     fn = "l" & n
     example = IIf(lvl.first_example > 0, lvl.first_example, lvl.first_game)
     example_end = IIf(lvl.first_example > 0, lvl.last_example, lvl.first_game)
-    code = "#Level " & n & vbLf
+    code = "#Level " & n & vbLf & inline_code(n)
 
     width = IIf(lvl.whole_block, lvl.cols(lvl.col_count) - lvl.cols(1) + 1, lvl.col_count)
     If name_inputs(lvl, width, names) Then

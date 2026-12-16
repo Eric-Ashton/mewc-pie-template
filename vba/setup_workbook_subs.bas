@@ -106,6 +106,8 @@ Public Sub setup_workbook()
     Err.Clear: Call TimeMark("08 classify_rows")
     Call record_levels
     Err.Clear: Call TimeMark("09 record_levels")
+    Call find_case_blocks
+    Err.Clear: Call TimeMark("09 find_blocks")
     Call create_all_games_worksheet
     Err.Clear: Call TimeMark("10 create_all_games_worksheet")
     Call create_hints_sheet
@@ -118,6 +120,8 @@ Public Sub setup_workbook()
     Err.Clear: Call TimeMark("14 write_bonus_block")
     Call cut_score_ranges
     Err.Clear: Call TimeMark("15 cut_score_ranges")
+    Call write_blocks_sheet
+    Err.Clear: Call TimeMark("15 write_blocks_sheet")
     Call delete_case_copy
     Call zoom_solving_sheets
     Err.Clear: Call TimeMark("16 zoom_solving_sheets")
@@ -216,6 +220,23 @@ Private Sub check_kit()
     If Len(read_python_cell(prep_worksheet.Range(KIT_FIRST_CELL))) = 0 Then
         Call LogError(0, "No Python kit on Prep from " & KIT_FIRST_CELL & " down. Run load_kit on the template.", "check_kit")
     End If
+End Sub
+
+' The tables and maps of every visible sheet but the answers. The Case sheet goes first
+' and must still be as the author left it.
+Private Sub find_case_blocks()
+    Dim sheets As New Collection, sheet_name As Variant, ws As Worksheet
+    sheets.Add case_worksheet
+    If Not gSourceSheetNames Is Nothing Then
+        For Each sheet_name In gSourceSheetNames
+            If SheetExists(attempt_workbook, CStr(sheet_name)) Then
+                Set ws = attempt_workbook.Worksheets(CStr(sheet_name))
+                If ws.Visible = xlSheetVisible And Not LCase$(ws.Name) Like "answer*" Then sheets.Add ws
+            End If
+        Next sheet_name
+    End If
+    Call find_all_blocks(sheets)
+    Call name_blocks
 End Sub
 
 ' Pin the workbook's Normal style so default column widths stay stable across
