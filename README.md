@@ -16,6 +16,7 @@ Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) ca
 | `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step and any error |
 | `vba/guess_and_check.bas`, `vba/gc_buttons.bas` | Guess-and-check: the next column of guesses from the score of the last one ([how it works](docs/guess-and-check.md)) |
 | `vba/table_maker.bas` | The level data table: a sheet that runs one Excel formula over every game of a level, with What-If Analysis |
+| `vba/sync_template_from_repo.bas` | Brings the VBA and the kit in the template up to date with this repo |
 | `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from |
 | `tools/run_setup.ps1`, `tools/compare_setup.py` | Run Setup on a set of practice cases and compare the result with finished templates |
 | `tools/score_blocks.py` | Scores the tables and maps Setup finds against a hand-classified list |
@@ -47,6 +48,14 @@ Edit the file in `kit/`, then run:
 py tools/kit_check.py
 py -m unittest discover tests
 ```
+
+## Updating the template
+
+1. Get the latest files with `git pull`.
+2. Open the template workbook, press Alt+F11, open the module `sync_template_from_repo`, click inside `sync_all` and press F5. It is not in the Alt+F8 list, so you cannot start it by accident during a round.
+3. Read what changed, save the template and open it again.
+
+It needs File > Options > Trust Center > Macro Settings > Trust access to the VBA project object model. Edits you made to the VBA or the kit in the template itself are replaced, so make changes in the files here.
 
 Case files belong to their authors and are not in this repo.
 
