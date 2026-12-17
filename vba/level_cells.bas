@@ -126,16 +126,25 @@ End Function
 ' === The yellow setup cell ====================================================
 
 ' It goes in the blank row under the "Questions" heading, just above Level 1. The
-' heading is found from below: Level 1's title is the first text under a blank row
-' that follows another heading. block_code writes what goes in it.
+' heading is the last short text between the bonuses and Level 1 that starts with "Quest"
+' and has no number. Without one it is the first text under the bonuses, and without
+' bonuses the text above the blank row over Level 1's title. block_code writes what goes
+' in the cell.
 Public Sub write_setup_cell()
-    Dim heading As Long
+    Dim heading As Long, r As Long
     On Error GoTo ErrorHandler
     heading = questions_heading()
-    If heading = 0 Or Len(Trim$(case_worksheet.Cells(heading + 1, 2).Text)) > 0 Then
-        Err.Raise vbObjectError + 531, , "No blank row under a Questions heading above Level 1."
+    For r = heading + 1 To first_header_row() - 1
+        If is_free_row(r) Then Exit For
+    Next r
+    If r >= first_header_row() Then                 ' anything above the Level 1 cell will do
+        For r = first_header_row() - 1 To 1 Step -1
+            If is_free_row(r) Then Exit For
+        Next r
     End If
-    Call write_setup_code(case_worksheet.Cells(heading + 1, 2))
+    If r = 0 Then Err.Raise vbObjectError + 531, , "No blank row above Level 1 for the yellow cell."
+    If r <> heading + 1 Then Call LogError(0, "The yellow cell is in B" & r & ": there is no blank row under a Questions heading.", "write_setup_cell")
+    Call write_setup_code(case_worksheet.Cells(r, 2))
     Exit Sub
 ErrorHandler:
     Call LogError(Err.Number, Err.Description, "write_setup_cell")
@@ -146,9 +155,26 @@ Private Function questions_heading() As Long
     For r = first_header_row() - 1 To 1 Step -1
         If case_copy.Cells(r, 1).Value = "Bonus Question" Then bonus_end = r: Exit For
     Next r
-    For r = bonus_end + 1 To first_header_row() - 1
-        If Len(Trim$(case_copy.Cells(r, 2).Text)) > 0 Then questions_heading = r: Exit For
+    For r = first_header_row() - 1 To bonus_end + 1 Step -1
+        If FoldText(Trim$(case_copy.Cells(r, 2).Text)) Like "quest*" And Len(Trim$(case_copy.Cells(r, 2).Text)) <= 12 And _
+            Not Trim$(case_copy.Cells(r, 2).Text) Like "*#*" Then questions_heading = r: Exit Function
     Next r
+    If bonus_end > 0 Then
+        For r = bonus_end + 1 To first_header_row() - 1
+            If Len(Trim$(case_copy.Cells(r, 2).Text)) > 0 Then questions_heading = r: Exit For
+        Next r
+        Exit Function
+    End If
+    For r = first_header_row() - 1 To 3 Step -1     ' "Level 1", "Mission 1"
+        If Trim$(case_copy.Cells(r, 2).Text) Like "* 1" And Len(Trim$(case_copy.Cells(r, 2).Text)) <= 20 And is_free_row(r - 1) Then questions_heading = r - 2: Exit Function
+    Next r
+    For r = first_header_row() - 1 To 2 Step -1
+        If is_free_row(r) Then questions_heading = r - 1: Exit Function
+    Next r
+End Function
+
+Private Function is_free_row(ByVal r As Long) As Boolean
+    is_free_row = Len(Trim$(case_copy.Cells(r, 2).Text)) = 0 And Not case_worksheet.Cells(r, 2).MergeCells
 End Function
 
 ' === What find_blocks and block_code ask about the levels ======================
@@ -449,12 +475,16 @@ Private Sub copy_rows(ByVal first_row As Long, ByVal last_row As Long, ByVal to_
     End With
 End Sub
 
-' "Bonus A", "Bonus 1" or "Trivia 3", with points in D.
+' "Bonus A", "Bonus 1" or "Trivia 3", with points in D, or a bonus with a name of its own.
 Private Function is_bonus_row(ByVal r As Long) As Boolean
     Dim label As String
     If case_copy.Cells(r, 1).Value <> "Bonus Question" Then Exit Function
     label = Trim$(case_copy.Cells(r, 2).Text)
-    is_bonus_row = has_bonus_word(label) And Len(label) <= 20 And label Like "* *"
+    If has_bonus_word(label) Then
+        is_bonus_row = Len(label) <= 20 And label Like "* *"
+    Else
+        is_bonus_row = IsNamedBonusRow(r)
+    End If
 End Function
 
 Private Function has_bonus_word(ByVal text As String) As Boolean

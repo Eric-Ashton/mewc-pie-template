@@ -76,7 +76,7 @@ End Sub
 ' === Names ====================================================================
 
 Public Sub name_blocks()
-    Dim inputs As String, k As Long, j As Long, i As Long, on_sheet As Long, at As String
+    Dim inputs As String, k As Long, j As Long, i As Long, on_sheet As Long, at As String, turn As Long
     On Error GoTo ErrorHandler
     Call put_in_order
     For k = 1 To order_count                ' a worked example on the Case sheet
@@ -85,16 +85,25 @@ Public Sub name_blocks()
     Next k
     inputs = input_names()
     used_names = inputs
+    For turn = 1 To 2                       ' a long text gets what the tables leave
+        For k = 1 To order_count
+            i = order(k)
+            If is_loaded(blocks(i)) And blocks(i).heads_of = 0 And (blocks(i).kind = "Long text") = (turn = 2) Then
+                on_sheet = 0
+                For j = 1 To order_count
+                    If blocks(order(j)).sheet = blocks(i).sheet And is_loaded(blocks(order(j))) Then
+                        If is_map(blocks(order(j))) = is_map(blocks(i)) And (blocks(order(j)).kind <> "Long text" Or turn = 2) Then on_sheet = on_sheet + 1
+                    End If
+                Next j
+                Call name_block(i, on_sheet = 1, inputs)
+            End If
+        Next k
+    Next turn
     For k = 1 To order_count
         i = order(k)
-        If is_loaded(blocks(i)) Then
-            on_sheet = 0
-            For j = 1 To order_count
-                If blocks(order(j)).sheet = blocks(i).sheet And is_loaded(blocks(order(j))) Then
-                    If is_map(blocks(order(j))) = is_map(blocks(i)) Then on_sheet = on_sheet + 1
-                End If
-            Next j
-            Call name_block(i, on_sheet = 1, inputs)
+        If blocks(i).heads_of > 0 And is_loaded(blocks(i)) Then
+            blocks(i).name = new_name(blocks(blocks(i).heads_of).name, "_names")
+            blocks(i).name_from = "the table under it"
         End If
     Next k
     Exit Sub
@@ -113,10 +122,11 @@ Private Sub name_block(ByVal i As Long, ByVal only_one As Boolean, ByVal inputs 
     sheet_name = grids(blocks(i).sheet).title
     If grids(blocks(i).sheet).on_case Or LCase$(sheet_name) Like "sheet#*" Then sheet_name = ""
     title = title_of(first, at)
+    If blocks(i).kind = "Value collection" Then title = blocks(i).heading: at = "its label"
     If n > 1 Then
         If blocks(parts(n)).sheet <> blocks(first).sheet Then
             sheet_name = ""                             ' one sheet's name does not fit them all
-            If title_of(parts(2), base) <> title Then title = ""
+            If blocks(i).kind <> "Value collection" Then If title_of(parts(2), base) <> title Then title = ""
         Else
             title = ""
         End If
@@ -184,6 +194,7 @@ End Function
 Private Function title_of(ByVal i As Long, ByRef at As String) As String
     Dim r As Long, c As Long, n As Long, b As Box, first As Long, reach As Long
     b = blocks(i).area
+    If blocks(i).head_row > 0 Then b.r0 = blocks(i).head_row
     first = IIf(b.c0 > 1, b.c0 - 1, 1)
     If blocks(i).labels > 0 Then first = b.c0 + blocks(i).labels      ' what stands over the labels is not it
     With grids(blocks(i).sheet)
@@ -238,9 +249,9 @@ Private Sub note_doubts(ByVal i As Long)
             doubt = blocks(i).note
         ElseIf .colour_key And blocks(i).copied = 0 Then
             doubt = "the keys are colours, which xl() does not read"
-        ElseIf .labels > 0 Then
+        ElseIf .labels > 0 Or .head_col > 0 Then
             doubt = "the row labels stand apart from the numbers"
-        ElseIf Not .headed And (.kind = "Record table" Or .kind = "Lookup" Or .kind = "Cross-tab") Then
+        ElseIf Not .headed And .head_row = 0 And .heads_of = 0 And Not .field_names And (.kind = "Record table" Or .kind = "Lookup" Or .kind = "Cross-tab") Then
             doubt = "no header row was recognised"
         End If
     End With
@@ -341,10 +352,15 @@ End Function
 Private Function table_code(ByVal i As Long) As String
     Dim name As String, code As String, read As String, c As Long, b As Box
     name = blocks(i).name: b = blocks(i).area
-    read = "xl(" & block_range(i, blocks(i).copied) & IIf(blocks(i).headed, ", headers=True", "") & ")"
+    read = read_call(i, blocks(i).copied)
     Select Case blocks(i).kind
         Case "Table collection"
             table_code = collection_code(i)
+        Case "Long text"
+            table_code = name & " = xl(" & xl_range(blocks(i).sheet, column_name(b.c0) & b.r0) & ")" & vbLf & _
+                "print(f""Text: " & name & " \nLength: {len(" & name & ")}\n"")" & vbLf
+        Case "Value collection"
+            table_code = name & " = pd.Series({" & vbLf & part_lines(i) & "}, name=" & py_text(blocks(i).heading) & ")" & vbLf & series_print(name)
         Case "List"
             If blocks(i).sideways Then
                 code = "xl(" & xl_range(blocks(i).sheet, address_of(b.r1, b.c0, b.r1, b.c1)) & ").iloc[0]"
@@ -355,7 +371,10 @@ Private Function table_code(ByVal i As Long) As String
         Case "Text"
             table_code = name & " = xl(" & block_range(i) & ")[0].dropna()" & vbLf & series_print(name)
         Case "Cross-tab"
-            If blocks(i).labels > 0 Then
+            If blocks(i).head_col > 0 Then
+                code = name & " = " & read_call(i) & vbLf & _
+                    name & ".index = xl(" & xl_range(blocks(i).sheet, address_of(b.r0, blocks(i).head_col, b.r1, blocks(i).head_col)) & ")[0]" & vbLf
+            ElseIf blocks(i).labels > 0 Then
                 c = b.c0 + blocks(i).labels
                 code = name & " = xl(" & xl_range(blocks(i).sheet, address_of(b.r0, c, b.r1, b.c1)) & ", headers=True)" & vbLf & _
                     name & ".index = xl(" & xl_range(blocks(i).sheet, address_of(b.r0 + 1, b.c0, b.r1, b.c0)) & ")[0]" & vbLf
@@ -365,16 +384,47 @@ Private Function table_code(ByVal i As Long) As String
             End If
             table_code = code & "print(f""Dataframe: " & name & " \nHeaders: {" & name & ".columns.values}\nIndex: {" & name & ".index.values}\n"")" & vbLf
         Case "Lookup"
+            If blocks(i).sideways Then
+                table_code = name & " = " & read & ".T.set_index(0)[1]" & vbLf & series_print(name)
+                Exit Function
+            End If
             table_code = name & " = " & read & vbLf
-            If (blocks(i).colour_key And blocks(i).copied = 0) Or cols_of(b) <> 2 Or grids(blocks(i).sheet).txt(b.r0, b.c0) = grids(blocks(i).sheet).txt(b.r0, b.c1) Then
+            If cols_of(b) = 1 And blocks(i).headed Then
+                table_code = name & " = " & read & ".iloc[:, 0]" & vbLf & series_print(name)
+            ElseIf (blocks(i).colour_key And blocks(i).copied = 0) Or cols_of(b) <> 2 Or grids(blocks(i).sheet).txt(b.r0, b.c0) = grids(blocks(i).sheet).txt(b.r0, b.c1) Then
                 table_code = table_code & frame_print(name)
             Else
                 table_code = table_code & name & " = " & name & ".set_index(" & name & ".columns[0]).iloc[:, 0]" & vbLf & series_print(name)
             End If
         Case Else
-            If blocks(i).sideways Then read = "xl(" & block_range(i) & ").T"
+            If blocks(i).sideways Then read = read & turned(i)
             table_code = name & " = " & read & vbLf & frame_print(name)
     End Select
+End Function
+
+' xl() for one table, with its column names.
+Private Function read_call(ByVal i As Long, Optional ByVal copied As Long = 0) As String
+    Dim names() As String, k As Long, b As Box
+    b = blocks(i).area
+    With blocks(i)
+        If Len(.head_names) > 0 Then                    ' made from several rows
+            names = Split(.head_names, vbTab)
+            For k = 0 To UBound(names): names(k) = py_text(names(k)): Next k
+            read_call = "xl(" & xl_range(.sheet, address_of(b.r0 + 1 + .skip, b.c0, b.r1, b.c1), copied) & ").set_axis([" & Join(names, ", ") & "], axis=1)"
+        ElseIf .head_row > 0 Then                       ' in a row that stands apart
+            read_call = "xl(" & block_range(i, copied) & ").set_axis(xl(" & xl_range(.sheet, address_of(.head_row, b.c0, .head_row, b.c1)) & ").values[0], axis=1)"
+        Else
+            read_call = "xl(" & block_range(i, copied) & IIf(.headed And Not .sideways, ", headers=True", "") & ")"
+            If .skip > 0 Then read_call = read_call & ".iloc[" & .skip & ":].reset_index(drop=True).infer_objects()"
+        End If
+        If .loose_rows Then read_call = read_call & ".dropna(how=""all"")"
+    End With
+End Function
+
+' Records side by side become rows.
+Private Function turned(ByVal i As Long) As String
+    If blocks(i).field_names Then turned = ".set_index(0).T" Else turned = ".T"
+    turned = turned & ".infer_objects()"
 End Function
 
 Private Function frame_print(ByVal name As String) As String
@@ -401,8 +451,10 @@ Private Function part_lines(ByVal i As Long, Optional ByVal copied As Long = 0) 
                 read = map_call(parts(k), copied)
             ElseIf .kind = "List" Or .kind = "Text" Then
                 read = "xl(" & block_range(parts(k)) & IIf(.headed, ", headers=True).iloc[:, 0]", ")[0]")
+            ElseIf .kind = "Value" Then
+                read = "xl(" & xl_range(.sheet, column_name(.area.c0) & .area.r0) & ")"
             Else
-                read = "xl(" & block_range(parts(k)) & IIf(.headed, ", headers=True)", ")")
+                read = read_call(parts(k))
             End If
         End With
         part_lines = part_lines & "    " & py_text(keys(k)) & ": " & read & "," & vbLf
@@ -424,22 +476,28 @@ Private Sub put_in_reading_order(ByRef parts() As Long, ByVal n As Long)
     Next k
 End Sub
 
-' Sheet names when each sheet has one, otherwise the titles above, otherwise the label in
-' the first cell of each coloured map, otherwise numbers.
+' Sheet names when each sheet has one, otherwise the titles above, otherwise the texts
+' right above the first column, otherwise the label in the first cell of each coloured
+' map, otherwise numbers.
 Private Sub part_keys(ByRef parts() As Long, ByVal n As Long, ByRef keys() As String)
     Dim turn As Long, k As Long, j As Long, at As String, ok As Boolean, sheets As Boolean
     ReDim keys(1 To n)
     For k = 2 To n
         If blocks(parts(k)).sheet <> blocks(parts(1)).sheet Then sheets = True
     Next k
-    For turn = 1 To 4
+    For turn = 1 To 5
         ok = True
         For k = 1 To n
             keys(k) = IIf(sheets, grids(blocks(parts(k)).sheet).title, "")
             If turn = 2 Then keys(k) = Trim$(keys(k) & " " & title_of(parts(k), at))
             If turn = 3 Then
-                keys(k) = Trim$(keys(k) & " " & label_of(parts(k)))
+                at = text_above(parts(k))
+                If Len(at) = 0 Then ok = False
+                keys(k) = Trim$(keys(k) & " " & at)
             ElseIf turn = 4 Then
+                keys(k) = Trim$(keys(k) & " " & label_of(parts(k)))
+            ElseIf turn = 5 Then
+                ok = True
                 at = IIf(sheets, keys(k) & " ", "")
                 keys(k) = at & k
             End If
@@ -453,6 +511,18 @@ Private Sub part_keys(ByRef parts() As Long, ByVal n As Long, ByRef keys() As St
     Next turn
 End Sub
 
+Private Function text_above(ByVal i As Long) As String
+    Dim r As Long
+    With blocks(i)
+        For r = .area.r0 - 1 To IIf(.area.r0 > 2, .area.r0 - 2, 1) Step -1
+            If grids(.sheet).kind(r, .area.c0) = 1 Then
+                If Len(grids(.sheet).txt(r, .area.c0)) <= LONGEST_TITLE And Not in_other_block(i, r, .area.c0) Then text_above = grids(.sheet).txt(r, .area.c0)
+                Exit Function
+            End If
+        Next r
+    End With
+End Function
+
 Private Function label_of(ByVal i As Long) As String
     With blocks(i)
         If .kind <> "Map" Or .area.r0 = .area.r1 Then Exit Function
@@ -461,11 +531,12 @@ Private Function label_of(ByVal i As Long) As String
 End Function
 
 Private Function collection_code(ByVal i As Long) As String
-    Dim parts() As Long, n As Long, outer As String, inner As String, name As String, series As Boolean, c As Long, text As String
+    Dim parts() As Long, n As Long, outer As String, inner As String, name As String, series As Boolean, c As Long, text As String, turn As String
     name = blocks(i).name
     Call list_parts(i, parts, n)
     series = blocks(parts(1)).kind = "List" Or blocks(parts(1)).kind = "Text"
-    outer = IIf(blocks(parts(n)).sheet = blocks(parts(1)).sheet, "group", "sheet"): inner = "row"
+    outer = shared_word(i, IIf(blocks(parts(n)).sheet = blocks(parts(1)).sheet, "group", "sheet")): inner = "row"
+    If blocks(parts(1)).sideways Then turn = "{k: v" & turned(parts(1)) & " for k, v in " & name & ".items()}" Else turn = name
     With blocks(parts(1))                   ' pandas refuses a column name the table already has
         For c = .area.c0 To .area.c1
             text = grids(.sheet).txt(.area.r0, c)
@@ -474,8 +545,24 @@ Private Function collection_code(ByVal i As Long) As String
         Next c
     End With
     collection_code = name & " = {" & vbLf & part_lines(i) & "}" & vbLf & _
-        name & " = pd.concat(" & name & ", names=[""" & outer & """, """ & inner & """])" & IIf(series, "", ".reset_index()") & vbLf & _
+        name & " = pd.concat(" & turn & ", names=[""" & outer & """, """ & inner & """])" & IIf(series, "", ".reset_index()") & vbLf & _
         IIf(series, series_print(name), frame_print(name))
+End Function
+
+' "Day 1", "Day 2", "Day 3" are days; without a word they share, the keys are what otherwise says.
+Private Function shared_word(ByVal i As Long, ByVal otherwise As String) As String
+    Dim parts() As Long, n As Long, k As Long, keys() As String, word As String
+    shared_word = otherwise
+    Call list_parts(i, parts, n)
+    Call put_in_reading_order(parts, n)
+    Call part_keys(parts, n, keys)
+    For k = 1 To n
+        If Not keys(k) Like "[A-Za-z]* *#*" Then Exit Function
+        If k = 1 Then word = Left$(keys(k), InStr(keys(k), " ") - 1)
+        If Left$(keys(k), InStr(keys(k), " ") - 1) <> word Or Not Mid$(keys(k), Len(word) + 2) Like "#*" Then Exit Function
+    Next k
+    word = LCase$(word)
+    If Len(word) >= 3 And Not word Like "*[!a-z]*" And word <> otherwise And word <> "sheet" Then shared_word = word
 End Function
 
 ' The last print of a cell has no blank line after it.
@@ -595,7 +682,7 @@ End Sub
 Private Function details(ByVal i As Long) As String
     Dim parts() As Long, n As Long, k As Long, text As String, fills As Long
     With blocks(i)
-        text = rows_of(.area) - IIf(.headed, 1, 0) & " rows x " & cols_of(.area) & " columns"
+        text = rows_of(.area) - IIf(.headed, 1, 0) - .skip & " rows x " & cols_of(.area) & " columns"
         If .count > 0 Then
             Call list_parts(i, parts, n)
             text = n & " blocks: "
@@ -611,7 +698,11 @@ Private Function details(ByVal i As Long) As String
                 text = "value map, " & text & IIf(fills > 0, ", " & fills & " fills", "")
             End If
         ElseIf is_loaded(blocks(i)) Then
-            text = IIf(.headed, "header row " & .area.r0, "no header row") & ", " & text
+            If .head_row > 0 Then k = .head_row Else k = .area.r0
+            text = IIf(.headed Or .head_row > 0, "header row " & k, "no header row") & ", " & text
+            If .skip > 0 Then text = text & ", " & .skip + 1 & " header rows"
+            If .sideways Then text = text & ", the records stand side by side"
+            If .head_col > 0 Then text = text & ", row labels in " & address_of(.area.r0, .head_col, .area.r1, .head_col)
             If .labels > 0 Then text = text & ", row labels in " & address_of(.area.r0 + 1, .area.c0, .area.r1, .area.c0)
         End If
         If Len(.fill_name) > 0 Then text = text & "; its fills are loaded as " & .fill_name

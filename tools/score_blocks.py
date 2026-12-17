@@ -19,7 +19,7 @@ from openpyxl.utils import range_boundaries
 
 warnings.simplefilter("ignore")
 FAMILY = {"Map": "M", "Map collection": "M"}
-LOADED = {"Record table", "Lookup", "Cross-tab", "List", "Text", "Table collection", *FAMILY}
+LOADED = {"Record table", "Lookup", "Cross-tab", "List", "Text", "Table collection", "Value collection", "Long text", *FAMILY}
 
 
 def plain(text):

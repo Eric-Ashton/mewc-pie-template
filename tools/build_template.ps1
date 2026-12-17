@@ -36,6 +36,19 @@ try {
     }
     foreach ($address in 'C1', 'C2', 'C3') { [void]$prep.Range($address).MergeArea.ClearContents() }
 
+    # The last row of the box "What is this?": where the file comes from
+    $link = 'https://github.com/Eric-Ashton/mewc-pie-template'
+    $row = $prep.Range('A8:J8')
+    [void]$row.Hyperlinks.Delete()
+    $row.Merge()
+    [void]$prep.Hyperlinks.Add($prep.Range('A8'), $link, '', '', "Link to this file and repo: $link")
+    $row.Font.Name = $prep.Range('A7').Font.Name
+    $row.Font.Size = $prep.Range('A7').Font.Size
+    $row.Interior.Color = $prep.Range('A7').Interior.Color
+    $row.HorizontalAlignment = $prep.Range('A7').HorizontalAlignment
+    $row.Borders(8).LineStyle = -4142                   # no line inside the box
+    [void]$prep.Range('A6:J8').BorderAround(1, 2)
+
     # The sample's properties: its author, and any sensitivity label of somebody's employer
     $book.RemoveDocumentInformation(8)
     $book.RemovePersonalInformation = $false            # or Excel warns about privacy at every save

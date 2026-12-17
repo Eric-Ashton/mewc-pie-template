@@ -64,7 +64,7 @@ Private gTimePrev As Double
 Private gTimeStart As Double
 
 Public Sub setup_workbook()
-    Dim problem As String
+    Dim problem As String, not_saved As String
     Set attempt_workbook = ThisWorkbook
 
     ' Nothing is saved or changed until the inputs are good and any overwrite is agreed.
@@ -82,6 +82,7 @@ Public Sub setup_workbook()
     On Error GoTo ErrorHandler
     Application.ScreenUpdating = False
     Application.EnableEvents = False
+    not_saved = save_template()                 ' still in automatic, so it opens that way
     Application.Calculation = xlCalculationManual
     ' Off for the whole run. Without it Excel asks where a linked workbook is when a
     ' case has outside links (Ironman), and setup may ask only about overwriting.
@@ -90,6 +91,7 @@ Public Sub setup_workbook()
 
     ' These two must work: without a saved copy and a Case sheet there is nothing to build on.
     Call save_as_model
+    If Len(not_saved) > 0 Then Call LogError(0, "The template was not saved: " & not_saved, "save_template")
     Call TimeMark("01 save as model file")
     Call import_case
 
@@ -148,8 +150,9 @@ Cleanup:
     Exit Sub
 
 ErrorHandler:
-    Call LogError(Err.Number, Err.Description, "setup_workbook")
-    MsgBox "Setup stopped: " & Err.Description, vbCritical, "Setup"
+    problem = Err.Description                   ' LogError clears it
+    Call LogError(Err.Number, problem, "setup_workbook")
+    If Application.Visible Then MsgBox "Setup stopped: " & problem, vbCritical, "Setup"
     Resume Cleanup
 End Sub
 
@@ -213,7 +216,29 @@ Private Function workbook_is_open(ByVal file_name As String) As Boolean
     Next wb
 End Function
 
-' The template file itself is never saved: its copy on disk stays as it was.
+' Saves this workbook under its own name, so that C1 to C3 are still filled in when it is
+' opened again to repeat the setup. A template that cannot be saved does not stop the run.
+' Returns why it was not saved, or "".
+Private Function save_template() As String
+    Dim alerts As Boolean
+    alerts = Application.DisplayAlerts
+    On Error GoTo failed
+    If ThisWorkbook.ReadOnly Then
+        save_template = "it is open as read-only."
+    ElseIf Len(ThisWorkbook.path) = 0 Then
+        save_template = "it has no file yet."
+    Else
+        Application.DisplayAlerts = False
+        ThisWorkbook.Save
+    End If
+done:
+    Application.DisplayAlerts = alerts
+    Exit Function
+failed:
+    save_template = Err.Description
+    Resume done
+End Function
+
 Private Sub save_as_model()
     If file_exists(model_path()) Then Call BackupExistingFile(model_path())
     attempt_workbook.SaveAs Filename:=model_path(), FileFormat:=xlOpenXMLWorkbookMacroEnabled
@@ -335,8 +360,13 @@ Private Sub import_case()
     If gCaseWasOpen Then
         Set case_workbook = Workbooks(case_filename)
     Else
+        On Error Resume Next
+        Set case_workbook = Nothing
         Set case_workbook = Workbooks.Open(Filename:=full_case_path, UpdateLinks:=0, _
                                            ReadOnly:=True, IgnoreReadOnlyRecommended:=True)
+        On Error GoTo ErrorHandler
+        If case_workbook Is Nothing Then Err.Raise vbObjectError + 521, "import_case", _
+            "Excel cannot open the case file. Open it by hand, save it under another name and use that." & vbLf & full_case_path
     End If
     Application.AskToUpdateLinks = prev_ask_update
     Application.AutomationSecurity = prev_auto_sec
@@ -1079,6 +1109,21 @@ Private Sub classify_rows()
         End If
     Next i
 
+    ' --- Bonus rows under a name of their own ("Bronze Dial") ---
+    ' Above the first level question, under a question header: a short text in B, points
+    ' in D and an empty answer cell.
+    Dim under_header As Boolean
+    For i = 1 To last_row_case
+        Select Case CStr(case_copy.Cells(i, 1).Value)
+            Case "Level Question", "Example Question": Exit For
+            Case "Header"
+                under_header = Not IsError(case_copy.Cells(i, 5).Value)
+                If under_header Then under_header = HasAnyWord(FoldText(CStr(case_copy.Cells(i, 5).Value)), ANSWER_WORDS)
+            Case "Instructions"
+                If under_header Then If IsNamedBonusRow(i) Then case_copy.Cells(i, 1).Value = "Bonus Question"
+        End Select
+    Next i
+
     ' --- Cross-validate each Header row ---
     ' A genuine header is always followed within a short window by a Bonus,
     ' Example, or Level Question row. A row that merely mentions "points" and
@@ -1736,6 +1781,17 @@ Public Function CountErrorCells(ws As Worksheet) As Long
         If IsError(arr) Then count = 1
     End If
     CountErrorCells = count
+End Function
+
+' === IsNamedBonusRow ===
+' A short text in B, a number above 0 in D and nothing in E.
+Public Function IsNamedBonusRow(ByVal r As Long) As Boolean
+    Dim b As Variant, d As Variant, e As Variant
+    b = case_copy.Cells(r, 2).Value: d = case_copy.Cells(r, 4).Value: e = case_copy.Cells(r, 5).Value
+    If IsError(b) Or IsError(d) Or IsError(e) Or IsEmpty(d) Then Exit Function
+    If Len(Trim$(CStr(b))) = 0 Or Len(CStr(b)) > 40 Or IsNumeric(b) Then Exit Function
+    If Not IsNumeric(d) Or Len(Trim$(CStr(e))) > 0 Then Exit Function
+    IsNamedBonusRow = CDbl(d) > 0
 End Function
 
 ' === IsHeaderRow ===

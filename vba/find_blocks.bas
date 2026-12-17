@@ -52,6 +52,14 @@ Public Type Block
     headed As Boolean       ' the first row is a header
     marked As Boolean       ' ... and looks different from the next row
     sideways As Boolean     ' a list or table that runs along a row
+    field_names As Boolean  ' ... and its first column holds the names of the fields
+    skip As Long            ' rows between the first header row and the data: units, more headers, blanks
+    head_names As String    ' names made from several header rows, with tabs between them
+    head_row As Long        ' the row and the column with the names of a table that stands apart from them
+    head_col As Long
+    heads_of As Long        ' the block whose column names this one holds
+    maybe As Boolean        ' on the Case sheet, without a marked header
+    loose_rows As Boolean   ' blank rows between the rows of the table
     labels As Long          ' row labels this many columns left of the rest, 0 if none
     colour_key As Boolean   ' a lookup whose keys are fills
     part_of As Long         ' the collection this block belongs to
@@ -647,6 +655,10 @@ Private Function trim_map(ByRef s As Grid, ByRef whole As Box) As Box
     b = whole
     For turn = 1 To 8
         was = b
+        If b.r1 - b.r0 >= 6 Then                                    ' stray notes with a blank row between
+            If is_stray_row(s, b.r0, b.r0 + 1, b) Then b.r0 = b.r0 + 2
+            If is_stray_row(s, b.r1, b.r1 - 1, b) Then b.r1 = b.r1 - 2
+        End If
         If b.r1 - b.r0 >= 3 Then
             If is_title_bar(s, b.r0, b) Or is_lone_label_row(s, b.r0, b.r0 + 1, b) Or nothing_in(s.occ, b.r0, b.c0, b.r0, b.c1) Then b.r0 = b.r0 + 1
             If is_lone_label_row(s, b.r1, b.r1 - 1, b) Or is_title_bar(s, b.r1, b) Or nothing_in(s.occ, b.r1, b.c0, b.r1, b.c1) Then b.r1 = b.r1 - 1
@@ -658,6 +670,27 @@ Private Function trim_map(ByRef s As Grid, ByRef whole As Box) As Box
         If was.r0 = b.r0 And was.c0 = b.c0 And was.r1 = b.r1 And was.c1 = b.c1 Then Exit For
     Next turn
     trim_map = b
+End Function
+
+' Texts merged over the whole width are a note.
+Private Function is_one_note(ByRef s As Grid, ByRef b As Box) As Boolean
+    Dim r As Long, c As Long, n As Long
+    For r = b.r0 To b.r1
+        If fill_kinds(s, make_box(r, b.c0, r, b.c1), True, 2) > 1 Then Exit Function
+        For c = b.c0 To b.c1
+            If s.kind(r, c) Then
+                n = n + 1
+                If s.across(r, c) < 0.6 * cols_of(b) Then Exit Function
+            End If
+        Next c
+    Next r
+    is_one_note = n > 0
+End Function
+
+Private Function is_stray_row(ByRef s As Grid, ByVal r As Long, ByVal next_row As Long, ByRef b As Box) As Boolean
+    If Not nothing_in(s.occ, next_row, b.c0, next_row, b.c1) Then Exit Function
+    If fill_kinds(s, make_box(r, b.c0, r, b.c1), False, 1) > 0 Then Exit Function
+    is_stray_row = values_in_row(s, r, b.c0, b.c1) <= 0.3 * cols_of(b)
 End Function
 
 Private Function is_title_bar(ByRef s As Grid, ByVal r As Long, ByRef b As Box) As Boolean
@@ -752,7 +785,7 @@ Private Sub map_in_strip(ByVal sheet As Long, ByRef s As Grid, ByRef strip_ As S
     If found_tiles(sheet, s, pieces) Then Exit Sub
 
     For i = 1 To pieces.n
-        If rows_of(pieces.b(i)) >= 2 And cols_of(pieces.b(i)) >= 2 And CDbl(rows_of(pieces.b(i))) * cols_of(pieces.b(i)) >= 9 Then
+        If rows_of(pieces.b(i)) >= 2 And cols_of(pieces.b(i)) >= 2 And CDbl(rows_of(pieces.b(i))) * cols_of(pieces.b(i)) >= 9 And Not is_one_note(s, pieces.b(i)) Then
             If has_big Then big = around(big, pieces.b(i)) Else big = pieces.b(i)
             has_big = True
         End If
@@ -760,6 +793,7 @@ Private Sub map_in_strip(ByVal sheet As Long, ByRef s As Grid, ByRef strip_ As S
     If Not has_big Then Exit Sub
     u = trim_map(s, big)
     If rows_of(u) < 4 Or cols_of(u) < 4 Then Exit Sub
+    If is_one_note(s, u) Then Exit Sub
     If strip_.c0 = u.c0 Or strip_.c1 = u.c1 Then If middle_of_table(s, u) Then Exit Sub
     u = grow(s, u, strip_.wide)
     i = new_block(sheet, u, "Map")
@@ -815,7 +849,7 @@ Private Function found_tiles(ByVal sheet As Long, ByRef s As Grid, ByRef pieces 
     Dim copies As Long, best As Long, best_at As Long, whole As Long, side As Long
     For i = 1 To pieces.n
         t = trim_map(s, pieces.b(i))
-        If rows_of(t) >= 2 And cols_of(t) >= 3 Then
+        If rows_of(t) >= 2 And cols_of(t) >= 3 And Not is_one_note(s, t) Then
             If share(s.occ, t) >= 0.75 Then
                 If rows_of(t) >= 3 Then
                     Call add_box(tiles, t)
@@ -827,7 +861,7 @@ Private Function found_tiles(ByVal sheet As Long, ByRef s As Grid, ByRef pieces 
     Next i
     If tiles.n < 2 Then Exit Function
     For i = 1 To pieces.n           ' anything left over means it is one map
-        If rows_of(pieces.b(i)) >= 2 And cols_of(pieces.b(i)) >= 2 Then
+        If rows_of(pieces.b(i)) >= 2 And cols_of(pieces.b(i)) >= 2 And Not is_one_note(s, pieces.b(i)) Then
             clash = False
             For j = 1 To tiles.n
                 If overlap(pieces.b(i), tiles.b(j)) Then clash = True: Exit For
@@ -1120,14 +1154,165 @@ Private Function typed_block(ByVal sheet As Long, ByRef s As Grid, ByRef area As
     blocks(n).heading = heading
     If rows_of(b) > 1 Then blocks(n).headed = header_ok(s, b)
     blocks(n).marked = is_marked(s, b)
+    Call join_header_rows(s, b, blocks(n))
+    If Not blocks(n).headed And cols_of(b) = 1 And rows_of(b) > 3 Then
+        If shares_header_row(s, b) Then blocks(n).headed = True: blocks(n).marked = True
+    End If
     blocks(n).kind = kind_of(s, b, blocks(n))
+    If blocks(n).kind = "Ignore" And Not s.on_case Then Call keep_long_text(s, b, blocks(n))
     typed_block = n
+End Function
+
+' A whole story in one cell.
+Private Sub keep_long_text(ByRef s As Grid, ByRef b As Box, ByRef x As Block)
+    Dim r As Long, c As Long, n As Long, y As Long, w As Long
+    For r = b.r0 To b.r1
+        For c = b.c0 To b.c1
+            If s.kind(r, c) Then n = n + 1: y = r: w = c
+        Next c
+    Next r
+    If n <> 1 Then Exit Sub
+    If Len(s.txt(y, w)) < 500 Then Exit Sub
+    x.kind = "Long text"
+    x.area = make_box(y, w, y, w)
+End Sub
+
+' A header of two or three rows: names with units under them, or groups of columns over
+' the names. The lowest text that no other column has is the name, otherwise the highest
+' one; texts that repeat on both rows are put together.
+Private Sub join_header_rows(ByRef s As Grid, ByRef b As Box, ByRef x As Block)
+    Dim n As Long, r As Long, c As Long, k As Long, j As Long, deep As Long, over_numbers As Boolean, texts() As String, names() As String, used As Object
+    If rows_of(b) < 4 Or cols_of(b) < 2 Then Exit Sub
+    For n = 0 To 3
+        If b.r0 + n >= b.r1 Then Exit Sub
+        If Not row_stands_out(s, b.r0 + n, b) Then Exit For
+        If n > 0 Then If row_all(s, b.r0 + n, b, False) <> row_all(s, b.r0, b, False) Then If Not row_all(s, b.r0 + n, b, True) Then Exit For
+    Next n
+    If n < 2 Or n > 3 Then Exit Sub
+    deep = b.r0 + n - 1
+    For c = b.c0 To b.c1                    ' the last of these rows is text over at least one column of numbers
+        If s.kind(deep, c) = 2 Then Exit Sub
+        If s.kind(deep, c) = 1 And s.kind(deep + 1, c) = 2 And s.kind(deep + 2, c) <> 1 Then over_numbers = True
+    Next c
+    If Not over_numbers Then Exit Sub
+
+    Set used = CreateObject("Scripting.Dictionary")
+    ReDim texts(1 To n, b.c0 To b.c1): ReDim names(b.c0 To b.c1)
+    For k = 1 To n
+        For c = b.c0 To b.c1
+            r = b.r0 + k - 1
+            texts(k, c) = s.txt(r, c)
+            If Len(texts(k, c)) = 0 And c > b.c0 Then       ' a name over several columns
+                For j = c - 1 To b.c0 Step -1
+                    If s.kind(r, j) Then
+                        If s.across(r, j) > c - j Then texts(k, c) = s.txt(r, j)
+                        Exit For
+                    End If
+                Next j
+            End If
+        Next c
+    Next k
+    If all_different(s, b.r0, b.c0, b.r0, b.c1) Then    ' the first row has a name for every column
+        x.headed = True: x.marked = True: x.skip = n - 1
+        Exit Sub
+    End If
+    For c = b.c0 To b.c1
+        For k = n To 1 Step -1
+            If Len(texts(k, c)) > 0 And alone_in_row(texts, k, c, b) Then names(c) = texts(k, c): Exit For
+        Next k
+        If Len(names(c)) = 0 Then
+            For k = 1 To n
+                If Len(texts(k, c)) > 0 And InStr(names(c), texts(k, c)) = 0 Then names(c) = Trim$(names(c) & " " & texts(k, c))
+            Next k
+            Do While Len(names(c)) > 20 And InStr(names(c), " ") > 0
+                names(c) = Left$(names(c), InStrRev(names(c), " ") - 1)
+            Loop
+        End If
+        If used.Exists(names(c)) Then       ' Low tide, Low tide 2
+            used(names(c)) = used(names(c)) + 1
+            names(c) = Trim$(names(c) & " " & used(names(c)))
+        End If
+        used(names(c)) = 1
+    Next c
+    x.headed = True: x.marked = True: x.skip = n - 1
+    x.head_names = Join(names, vbTab)
+End Sub
+
+Private Function alone_in_row(ByRef texts() As String, ByVal k As Long, ByVal c As Long, ByRef b As Box) As Boolean
+    Dim j As Long
+    For j = b.c0 To b.c1
+        If j <> c And texts(k, j) = texts(k, c) Then Exit Function
+    Next j
+    alone_in_row = True
+End Function
+
+' The first cell of a list has the fill of the header of a table beside it.
+Private Function shares_header_row(ByRef s As Grid, ByRef b As Box) As Boolean
+    Dim side As Long, c As Long, f As Long
+    f = s.fill(b.r0, b.c0)
+    If f = 0 Or s.kind(b.r0, b.c0) <> 1 Or f = s.fill(b.r0 + 1, b.c0) Then Exit Function
+    For side = 1 To 2
+        For c = 2 To 3
+            If Not shares_header_row Then
+                If side = 1 Then
+                    If b.c0 - c - 1 >= 0 Then shares_header_row = s.kind(b.r0, b.c0 - c) = 1 And s.kind(b.r0, b.c0 - c - 1) = 1 And _
+                        s.fill(b.r0, b.c0 - c) = f And s.fill(b.r0, b.c0 - c - 1) = f And s.fill(b.r0 + 1, b.c0 - c - 1) <> f
+                ElseIf b.c0 + c + 1 <= s.used.c1 Then
+                    shares_header_row = s.kind(b.r0, b.c0 + c) = 1 And s.kind(b.r0, b.c0 + c + 1) = 1 And _
+                        s.fill(b.r0, b.c0 + c) = f And s.fill(b.r0, b.c0 + c + 1) = f And s.fill(b.r0 + 1, b.c0 + c + 1) <> f
+                End If
+            End If
+        Next c
+    Next side
+End Function
+
+' Every row holds one sort of value and the columns mix them: the records stand side by
+' side. 1 when the first column names the fields, 2 when there are no names.
+Private Function runs_sideways(ByRef s As Grid, ByRef b As Box) As Long
+    Dim r As Long, c As Long, text As Boolean, number As Boolean, mixed As Long, words As Long, first As Long, seen As Object
+    If cols_of(b) < 4 Or rows_of(b) < 2 Or rows_of(b) > 20 Then Exit Function
+    first = b.c0 + 1
+    For r = b.r0 To b.r1
+        text = False: number = False
+        For c = first To b.c1
+            If s.kind(r, c) = 1 Then text = True
+            If s.kind(r, c) = 2 Then number = True
+        Next c
+        If text And number Then Exit Function
+        If text Then words = words + 1
+    Next r
+    If words = 0 Or words = rows_of(b) Then Exit Function
+    For c = first To b.c1
+        text = False: number = False
+        For r = b.r0 To b.r1
+            If s.kind(r, c) = 1 Then text = True
+            If s.kind(r, c) = 2 Then number = True
+        Next r
+        If text And number Then mixed = mixed + 1
+    Next c
+    If mixed < 0.8 * (cols_of(b) - 1) Then Exit Function
+    If words = 1 And s.kind(b.r0, b.c0 + 1) = 1 Then Exit Function     ' a header over numbers
+    runs_sideways = 2
+    For r = b.r0 To b.r1
+        If s.kind(r, b.c0) <> 1 Then Exit Function
+    Next r
+    If all_different(s, b.r0, b.c0, b.r1, b.c0) Then runs_sideways = 1
 End Function
 
 Private Function kind_of(ByRef s As Grid, ByRef b As Box, ByRef x As Block) As String
     Dim nr As Long, nc As Long, r As Long, c As Long, values As Long, letters As Long, n As Long, body As Box, shape As String
     nr = rows_of(b): nc = cols_of(b)
     body = make_box(b.r0 + 1, b.c0, b.r1, b.c1)
+    If x.skip > 0 Then                      ' judge it without the extra header rows
+        kind_of = "Record table"
+        If nc = 2 Then If all_different(s, b.r0 + 1 + x.skip, b.c0, b.r1, b.c0) Then kind_of = "Lookup"
+        Exit Function
+    End If
+    If nc > 1 And nr > 1 And Not (x.headed And x.marked) Then
+        n = runs_sideways(s, b)
+        If n > 0 Then x.sideways = True: x.field_names = (n = 1): x.headed = False: kind_of = "Record table": Exit Function
+        n = 0
+    End If
     If nc = 1 Then
         For r = b.r0 To b.r1
             If s.kind(r, b.c0) Then values = values + 1: letters = letters + Len(s.txt(r, b.c0))
@@ -1183,12 +1368,22 @@ Private Function kind_of(ByRef s As Grid, ByRef b As Box, ByRef x As Block) As S
         If nc >= 8 Then
             shape = one_shape(s, make_box(b.r0 + 1, b.c0 + 1, b.r1, b.c1))
             If shape = "cell" And nc >= 20 Then kind_of = "Cross-tab": Exit Function
-            If Len(shape) > 0 Then If one_shape(s, make_box(b.r0, b.c0 + 1, b.r0, b.c1)) = "n" Then kind_of = "Cross-tab": Exit Function
+            If Len(shape) > 0 Then If one_shape(s, make_box(b.r0, b.c0 + 1, b.r0, b.c1)) = "n" Then If number_heads(s, b) Then kind_of = "Cross-tab": Exit Function
         End If
     End If
     If Not x.headed And nc >= 4 And Abs(nr - nc) <= 1 Then
         If Len(one_shape(s, b)) > 0 And value_share(s, b) > 0.9 Then kind_of = "Map"
     End If
+End Function
+
+' Numbers as column names: they look different from the rest, or they go up.
+Private Function number_heads(ByRef s As Grid, ByRef b As Box) As Boolean
+    Dim c As Long
+    If row_stands_out(s, b.r0, b) And Not row_stands_out(s, b.r0 + 1, b) Then number_heads = True: Exit Function
+    For c = b.c0 + 2 To b.c1
+        If Val(Replace(s.txt(b.r0, c), ",", "")) <= Val(Replace(s.txt(b.r0, c - 1), ",", "")) Then Exit Function
+    Next c
+    number_heads = True
 End Function
 
 ' Row headings on one fill beside a plain body whose columns hold the same sort of values.
@@ -1342,6 +1537,7 @@ Private Sub stack_text(ByRef s As Grid, ByRef list As BoxList, ByRef out As BoxL
         End If
         pile(i) = j: size(j) = size(j) + 1
         If is_marked(s, list.b(i)) Then heads(j) = heads(j) + 1
+        If is_short_table(s, list.b(i)) Then heads(j) = heads(j) + list.n
     Next i
     For j = 1 To piles
         If size(j) >= 4 And heads(j) < 0.5 * size(j) Then
@@ -1353,6 +1549,18 @@ Private Sub stack_text(ByRef s As Grid, ByRef list As BoxList, ByRef out As BoxL
         End If
     Next j
 End Sub
+
+' Three rows or more of short values in several columns: a table, not a verse.
+Private Function is_short_table(ByRef s As Grid, ByRef b As Box) As Boolean
+    Dim r As Long, c As Long, n As Long, letters As Long
+    If cols_of(b) < 2 Or rows_of(b) < 3 Then Exit Function
+    For c = b.c0 To b.c1
+        For r = b.r0 To b.r1
+            If s.kind(r, c) Then n = n + 1: letters = letters + Len(s.txt(r, c))
+        Next r
+    Next c
+    is_short_table = n >= 0.6 * rows_of(b) * cols_of(b) And letters <= 14 * n
+End Function
 
 ' === One sheet ================================================================
 
@@ -1422,7 +1630,65 @@ Private Sub find_sheet_tables(ByVal sheet As Long, ByRef s As Grid)
             End If
         End With
     Next i
+    Call join_heads(s, block_count - list.n + 1)
 End Sub
+
+' A table without a header, whose column names or row names stand one or two blank lines
+' away: a strip above it on the same columns, or a block at its left on the same rows.
+Private Sub join_heads(ByRef s As Grid, ByVal first As Long)
+    Dim i As Long, j As Long, b As Box, h As Box, r As Long, c As Long, is_body As Boolean
+    For i = first To block_count
+        b = blocks(i).area
+        If rows_of(b) >= 3 And cols_of(b) >= 2 And Not blocks(i).marked And blocks(i).skip = 0 Then
+            is_body = rows_of(b) >= 3 And cols_of(b) >= 3 And number_share(s, b) >= 0.7
+            For j = first To block_count
+                If j <> i Then
+                    h = blocks(j).area
+                    If h.c0 = b.c0 And h.c1 = b.c1 And h.r1 < b.r0 - 1 And h.r1 >= b.r0 - 3 And rows_of(h) <= 2 Then
+                        r = h.r0
+                        If (is_body Or (row_stands_out(s, r, h) And Not row_stands_out(s, b.r0, b))) And all_different(s, r, h.c0, r, h.c1) Then
+                            If number_share(s, make_box(r, h.c0, r, h.c1)) < 0.5 Or Not is_body Then
+                                blocks(i).head_row = r
+                                If rows_of(h) = 1 Then
+                                    blocks(j).kind = ""
+                                Else                    ' two names for every column: the second by the first
+                                    blocks(j).heads_of = i: blocks(j).maybe = False
+                                    blocks(j).kind = "Lookup": blocks(j).sideways = True: blocks(j).headed = False
+                                End If
+                            End If
+                        End If
+                    ElseIf is_body And h.c1 < b.c0 - 1 And h.c1 >= b.c0 - 3 And h.r1 = b.r1 And (h.r0 = b.r0 Or h.r0 = b.r0 - 1) And cols_of(h) <= 2 Then
+                        If all_different(s, b.r0, h.c0, b.r1, h.c0) Then
+                            If number_share(s, make_box(b.r0, h.c0, b.r1, h.c0)) < 0.5 Then
+                                blocks(i).head_col = h.c0
+                                If cols_of(h) = 1 Then blocks(j).kind = ""
+                            End If
+                        End If
+                    End If
+                End If
+            Next j
+            If blocks(i).headed And blocks(i).head_row = 0 Then blocks(i).head_col = 0
+            If blocks(i).head_col > 0 Or blocks(i).head_row > 0 Then
+                blocks(i).headed = False: blocks(i).maybe = False
+                blocks(i).kind = IIf(blocks(i).head_col > 0, "Cross-tab", "Record table")
+            End If
+        End If
+    Next i
+End Sub
+
+Private Function is_map_kind(ByVal kind As String) As Boolean
+    is_map_kind = Left$(kind, 3) = "Map"
+End Function
+
+Private Function number_share(ByRef s As Grid, ByRef b As Box) As Double
+    Dim r As Long, c As Long, n As Long
+    For c = b.c0 To b.c1
+        For r = b.r0 To b.r1
+            If s.kind(r, c) = 2 Then n = n + 1
+        Next r
+    Next c
+    number_share = n / (CDbl(rows_of(b)) * cols_of(b))
+End Function
 
 Private Function is_example(ByRef s As Grid, ByRef x As Block) As Boolean
     Dim text As String
@@ -1442,6 +1708,12 @@ Private Sub scan_case_sheet(ByVal sheet As Long)
     Call case_tables(sheet, grids(sheet), lone, list)
     For i = 1 To list.n
         Call one_case_table(sheet, grids(sheet), list.b(i), lone)
+    Next i
+    Call join_heads(grids(sheet), first)
+    For i = first To block_count            ' without a marked header: only solid tables above Level 1
+        If blocks(i).maybe Then
+            If blocks(i).level <> -1 Or Not is_short_table(grids(sheet), blocks(i).area) Or blocks(i).kind = "Ignore" Then blocks(i).kind = ""
+        End If
     Next i
     For i = first To block_count            ' a table that took in its labels replaces what it covers
         If blocks(i).labels > 0 Then
@@ -1499,12 +1771,13 @@ Private Sub one_case_table(ByVal sheet As Long, ByRef s As Grid, ByRef area As B
     Loop While more
     n = typed_block(sheet, s, b)
     b = blocks(n).area
-    ok = rows_of(b) >= 2 And cols_of(b) >= 2 And blocks(n).kind <> "Ignore" And blocks(n).kind <> "Map" And blocks(n).marked
-    If rows_of(b) = 2 And cols_of(b) < 4 Then ok = False
+    ok = cols_of(b) >= 2 And blocks(n).kind <> "Map"
+    blocks(n).maybe = Not blocks(n).marked Or rows_of(b) < 2 Or blocks(n).kind = "Ignore" Or (rows_of(b) = 2 And cols_of(b) < 4)
     text = LCase$(row_text(s, b.r0, b.c0, b.c1))
     If InStr(text, "level code") > 0 Or (InStr(text, "point") > 0 And InStr(text, "answer") > 0) Then ok = False
     If b.r0 < 12 Then ok = False
     level = level_at(b.r0)
+    If level = -1 Then If lists_levels(s, b) Then ok = False
     If level = 0 Then ok = False            ' below the last level
     If Not ok Then block_count = n - 1: Exit Sub
     blocks(n).level = level
@@ -1529,6 +1802,21 @@ Private Sub one_case_table(ByVal sheet As Long, ByRef s As Grid, ByRef area As B
         End If
     Next away
 End Sub
+
+' A table of contents: Level 1, Level 2, Level 3 (or Mission 1, Mission 2) down one of
+' its first columns, or the difficulty and the points of each level.
+Private Function lists_levels(ByRef s As Grid, ByRef b As Box) As Boolean
+    Dim r As Long, c As Long, n As Long, text As String
+    text = LCase$(row_text(s, b.r0, b.c0, b.c1))
+    If InStr(text, "difficult") > 0 And InStr(text, "point") > 0 Then lists_levels = True: Exit Function
+    For c = b.c0 To least(b.c0 + 1, b.c1)
+        n = 0
+        For r = b.r0 To b.r1
+            If s.txt(r, c) Like "[A-Za-z]*[a-z] " & n + 1 Then n = n + 1
+        Next r
+        If n >= 3 And n >= number_of_levels - 1 Then lists_levels = True: Exit Function
+    Next c
+End Function
 
 ' === Collections ==============================================================
 
@@ -1580,8 +1868,19 @@ Private Sub group_blocks()
             Next i
         End If
     Next key
+    For whole = last + 1 To block_count
+        If blocks(whole).kind = "Table collection" Then
+            Call no_names_in_data(whole)
+        End If
+    Next whole
+    For i = 1 To 2                          ' what one collection takes out of a block is free for the next
+        For whole = last + 1 To block_count
+            If blocks(whole).kind = "Table collection" And blocks(whole).one_each And blocks(whole).count >= 3 Then Call add_missing(whole)
+        Next whole
+    Next i
     Call join_runs(last)
     Call drop_copies(last)
+    Call find_single_values
     For whole = last + 1 To block_count     ' the range shown is what the first sheet holds
         For i = 2 To blocks(whole).count
             n = blocks(whole).members(i)
@@ -1589,6 +1888,243 @@ Private Sub group_blocks()
         Next i
     Next whole
 End Sub
+
+' The "headers" of one table are values in the next: they are data. When such tables are
+' much wider than tall, the records stand side by side.
+Private Sub no_names_in_data(ByVal whole As Long)
+    Dim k As Long, c As Long, r As Long, n As Long, known As Object, moved As Long, total As Long, wide As Boolean, b As Box, spot As Object
+    wide = True
+    For k = 1 To blocks(whole).count
+        n = blocks(whole).members(k)
+        If Not blocks(n).headed Or blocks(n).skip > 0 Or blocks(n).kind = "List" Or blocks(n).kind = "Text" Then Exit Sub
+    Next k
+    Set known = CreateObject("Scripting.Dictionary"): Set spot = CreateObject("Scripting.Dictionary")
+    For k = 1 To blocks(whole).count
+        n = blocks(whole).members(k): b = blocks(n).area
+        If cols_of(b) < 3 * rows_of(b) Then wide = False
+        If k > 1 Then
+            For c = b.c0 To b.c1
+                If grids(blocks(n).sheet).kind(b.r0, c) Then
+                    total = total + 1
+                    If known.Exists(grids(blocks(n).sheet).txt(b.r0, c)) Then
+                        If Not spot.Exists(c - b.c0 & vbTab & grids(blocks(n).sheet).txt(b.r0, c)) Then moved = moved + 1
+                    End If
+                End If
+            Next c
+        End If
+        For c = b.c0 To b.c1
+            For r = b.r0 To b.r1
+                If grids(blocks(n).sheet).kind(r, c) Then known(grids(blocks(n).sheet).txt(r, c)) = 1
+            Next r
+            spot(c - b.c0 & vbTab & grids(blocks(n).sheet).txt(b.r0, c)) = 1
+        Next c
+    Next k
+    If total = 0 Or moved < 0.4 * total Then Exit Sub
+    For k = 1 To blocks(whole).count
+        With blocks(blocks(whole).members(k))
+            .headed = False: .marked = False: .kind = "Record table"
+            If wide Then .sideways = True
+        End With
+    Next k
+End Sub
+
+' Sheets where the table stands in the same place but touches something else or has an
+' empty last column: they belong to the collection too.
+Private Sub add_missing(ByVal whole As Long)
+    Dim have As Object, i As Long, k As Long, n As Long, b As Box, u As Box, sheet As Long, r As Long, c As Long, members As Long
+    Dim same As Long, columns As Long, ok As Boolean, plain As Boolean, rest As Box, added As Long
+    Set have = CreateObject("Scripting.Dictionary")
+    members = blocks(whole).count
+    n = blocks(whole).members(1): b = blocks(n).area
+    plain = blocks(n).kind <> "List" And blocks(n).kind <> "Text"
+    For k = 1 To members
+        With blocks(blocks(whole).members(k))
+            If .area.r0 <> b.r0 Or .area.c0 <> b.c0 Or .head_row + .head_col + .skip > 0 Or .sideways Then Exit Sub
+            If .area.c1 > b.c1 Then b.c1 = .area.c1
+            have(.sheet) = 1
+        End With
+    Next k
+    For sheet = 1 To grid_count
+        If Not have.Exists(sheet) And Not grids(sheet).on_case Then
+            u = b: u.r1 = b.r0 - 1
+            With grids(sheet)
+                If b.c1 <= .used.c1 + 2 And b.r0 <= .used.r1 Then
+                    For r = b.r0 To .used.r1
+                        If nothing_in(.held, r, b.c0, r, least(b.c1, .used.c1 + 2)) Then Exit For
+                        u.r1 = r
+                    Next r
+                End If
+            End With
+            ok = rows_of(u) >= 2
+            If ok Then ok = nothing_in(grids(sheet).held, b.r0 - 1, b.c0, b.r0 - 1, b.c1) And nothing_loose(sheet, u.r0, b.c0 - 1, u.r1)
+            If ok Then
+                same = 0: columns = 0
+                For c = b.c0 To b.c1
+                    k = usual_kind(grids(blocks(n).sheet), c, blocks(n).area)
+                    If k > 0 And usual_kind(grids(sheet), c, u) > 0 Then
+                        columns = columns + 1
+                        If usual_kind(grids(sheet), c, u) = k Then same = same + 1
+                    End If
+                Next c
+                ok = same >= 0.7 * columns And columns >= least(2, cols_of(b))
+                If ok And blocks(n).headed Then ok = header_key(grids(sheet), u) = header_key(grids(blocks(n).sheet), b)
+            End If
+            If ok Then                                  ' whatever was found there makes way
+                For i = 1 To block_count
+                    If blocks(i).sheet = sheet And blocks(i).count = 0 And Len(blocks(i).kind) > 0 Then
+                        If overlap(blocks(i).area, u) And (blocks(i).part_of > 0 Or is_map_kind(blocks(i).kind)) Then ok = False: Exit For
+                    End If
+                Next i
+            End If
+            If ok Then
+                For i = 1 To block_count
+                    If blocks(i).sheet = sheet And blocks(i).count = 0 And Len(blocks(i).kind) > 0 Then
+                        If overlap(blocks(i).area, u) Then
+                            blocks(i).kind = ""
+                            rest = blocks(i).area
+                            If rest.c1 > b.c1 And rest.c0 = b.c0 Then    ' it was joined to a table at its right
+                                rest.c0 = b.c1 + 1
+                                Call tighten(grids(sheet).held, rest)
+                                k = typed_block(sheet, grids(sheet), rest)
+                            End If
+                        End If
+                    End If
+                Next i
+                k = new_block(sheet, u, blocks(n).kind)
+                blocks(k).headed = blocks(n).headed: blocks(k).marked = blocks(n).marked
+                Call add_member(whole, k)
+                added = added + 1
+            End If
+        End If
+    Next sheet
+    If added = 0 Then Exit Sub
+    If plain And Not blocks(n).headed Then              ' one width for all
+        For k = 1 To blocks(whole).count: blocks(blocks(whole).members(k)).area.c1 = b.c1: Next k
+    End If
+    Call sort_members(whole)
+End Sub
+
+' Nothing in these cells but what is part of a collection already.
+Private Function nothing_loose(ByVal sheet As Long, ByVal r0 As Long, ByVal c As Long, ByVal r1 As Long) As Boolean
+    Dim r As Long, i As Long, ok As Boolean
+    For r = r0 To r1
+        If grids(sheet).held(r, c) Then
+            ok = False
+            For i = 1 To block_count
+                If blocks(i).sheet = sheet And blocks(i).part_of > 0 And blocks(i).count = 0 Then
+                    If r >= blocks(i).area.r0 And r <= blocks(i).area.r1 And c >= blocks(i).area.c0 And c <= blocks(i).area.c1 Then ok = True: Exit For
+                End If
+            Next i
+            If Not ok Then Exit Function
+        End If
+    Next r
+    nothing_loose = True
+End Function
+
+Private Function usual_kind(ByRef s As Grid, ByVal c As Long, ByRef b As Box) As Long
+    Dim r As Long, words As Long, numbers As Long
+    If c > s.used.c1 Then Exit Function
+    For r = b.r0 To b.r1
+        If s.kind(r, c) = 1 Then words = words + 1
+        If s.kind(r, c) = 2 Then numbers = numbers + 1
+    Next r
+    If words + numbers = 0 Then Exit Function
+    usual_kind = IIf(numbers > words, 2, 1)
+End Function
+
+' Members in the order of the sheets.
+Private Sub sort_members(ByVal whole As Long)
+    Dim k As Long, j As Long, hold As Long
+    With blocks(whole)
+        blocks(.members(1)).lead = 0
+        For k = 2 To .count
+            hold = .members(k)
+            For j = k - 1 To 1 Step -1
+                If blocks(.members(j)).sheet <= blocks(hold).sheet Then Exit For
+                .members(j + 1) = .members(j)
+            Next j
+            .members(j + 1) = hold
+        Next k
+        blocks(.members(1)).lead = whole
+        .sheet = blocks(.members(1)).sheet
+        .area = blocks(.members(1)).area
+    End With
+End Sub
+
+' On sheets of one layout, a cell with the same label on every sheet and not the same
+' value: Rooms available, 25 on one sheet and 8 on the next.
+Private Sub find_single_values()
+    Dim i As Long, k As Long, best As Long, r As Long, c As Long, side As Long, n As Long, sheet As Long, first As Long
+    Dim label As String, text As String, seen As Object, ok As Boolean, whole As Long, found As Long, last As Long, area As Box
+    last = block_count
+    For i = 1 To last
+        If (blocks(i).kind = "Table collection" Or blocks(i).kind = "Map collection") And blocks(i).one_each And blocks(i).count >= 3 Then
+            If best = 0 Then
+                best = i
+            ElseIf blocks(i).count > blocks(best).count Then
+                best = i
+            End If
+        End If
+    Next i
+    If best = 0 Then Exit Sub
+    first = blocks(blocks(best).members(1)).sheet
+    For r = 1 To least(20, grids(first).used.r1)
+        For c = 1 To least(12, grids(first).used.c1)
+            For side = 1 To 2                           ' the label at the left, or above
+                ok = grids(first).kind(r, c) > 0 And found < 4
+                If ok Then ok = is_name_cell(grids(first), r, c, side, label)
+                If ok Then
+                    Set seen = CreateObject("Scripting.Dictionary")
+                    For k = 1 To blocks(best).count
+                        sheet = blocks(blocks(best).members(k)).sheet
+                        If r > grids(sheet).used.r1 Or c > grids(sheet).used.c1 Then ok = False: Exit For
+                        If grids(sheet).kind(r, c) = 0 Then ok = False: Exit For
+                        If Not is_name_cell(grids(sheet), r, c, side, text) Then ok = False: Exit For
+                        If text <> label Or in_loaded_block(sheet, r, c) Then ok = False: Exit For
+                        seen(grids(sheet).txt(r, c)) = 1
+                    Next k
+                    If ok And seen.count >= 2 Then
+                        found = found + 1
+                        area = make_box(r, c, r, c)
+                        whole = new_block(first, area, "Value collection")
+                        blocks(whole).heading = label
+                        blocks(whole).one_each = True
+                        For k = 1 To blocks(best).count
+                            n = new_block(blocks(blocks(best).members(k)).sheet, area, "Value")
+                            Call add_member(whole, n)
+                        Next k
+                        Exit For
+                    End If
+                End If
+            Next side
+        Next c
+    Next r
+End Sub
+
+Private Function is_name_cell(ByRef s As Grid, ByVal r As Long, ByVal c As Long, ByVal side As Long, ByRef label As String) As Boolean
+    Dim y As Long, x As Long
+    y = r - IIf(side = 2, 1, 0): x = c - IIf(side = 1, 1, 0)
+    label = ""
+    If y < 1 Or x < 1 Then Exit Function
+    If s.kind(y, x) <> 1 Then Exit Function
+    If side = 2 And c + 1 <= s.used.c1 Then If s.kind(r, c + 1) > 0 Or s.kind(y, x + 1) > 0 Then Exit Function    ' a table
+    If side = 2 Then If s.kind(r + 1, c) > 0 Then Exit Function
+    If Len(s.txt(y, x)) > 40 Or Len(s.txt(r, c)) > 60 Then Exit Function
+    If Not s.txt(y, x) Like "*[A-Za-z]*" Then Exit Function
+    label = s.txt(y, x)
+    is_name_cell = True
+End Function
+
+Private Function in_loaded_block(ByVal sheet As Long, ByVal r As Long, ByVal c As Long) As Boolean
+    Dim i As Long
+    For i = 1 To block_count
+        If blocks(i).sheet = sheet And blocks(i).count = 0 And Len(blocks(i).kind) > 0 And blocks(i).kind <> "Ignore" Then
+            With blocks(i).area
+                If r >= .r0 And r <= .r1 And c >= .c0 And c <= .c1 Then in_loaded_block = True: Exit Function
+            End With
+        End If
+    Next i
+End Function
 
 Private Sub add_to(ByVal groups As Object, ByVal key As String, ByVal i As Long)
     If groups.Exists(key) Then groups(key) = groups(key) & "," & i Else groups(key) = CStr(i)
@@ -1632,11 +2168,15 @@ Private Sub join_runs(ByVal last As Long)
                 Next j
                 top = b.r0
                 For r = top - 1 To most(1, top - 5) Step -1
-                    If values_in_row(grids(sheet), r, b.c0, b.c1) = cols_of(b) Then b.r0 = r: Exit For
+                    If values_in_row(grids(sheet), r, b.c0, b.c1) = cols_of(b) Then
+                        b.r0 = r
+                        If row_stands_out(grids(sheet), r, b) Then Exit For
+                    End If
                 Next r
                 blocks(n).area = b
                 blocks(n).kind = "Record table"
                 blocks(n).headed = header_ok(grids(sheet), b)
+                blocks(n).loose_rows = True
             Next k
             blocks(whole).area = blocks(blocks(whole).members(1)).area
             For j = 1 To UBound(parts): blocks(CLng(parts(j))).kind = "": Next j
