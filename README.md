@@ -2,7 +2,20 @@
 
 Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) cases with Python in Excel. It is the successor to my formula library, [mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas).
 
-**Work in progress.** The Python kit works, and the Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows. There is no finished template to download yet.
+The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows.
+
+It is tested on 77 practice cases, but has not been used in a competition yet.
+
+## Using the template
+
+It needs Excel for Windows with Microsoft 365 and Python in Excel.
+
+1. Download the `.xlsm` file from [Releases](https://github.com/Eric-Ashton/mewc-pie-template/releases).
+2. Windows blocks macros in downloaded files: right-click the file, choose Properties, and tick Unblock.
+3. Open it. On the Prep sheet, fill in the case's folder (C1), the case's file name (C2) and a name for your solution, ending in .xlsm (C3).
+4. Click Setup. After a few seconds your solution file is ready: each level has a Python cell to finish, and its tables and maps are loaded.
+
+## What is in the repo
 
 | Path | What |
 |---|---|
@@ -17,7 +30,8 @@ Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) ca
 | `vba/guess_and_check.bas`, `vba/gc_buttons.bas` | Guess-and-check: the next column of guesses from the score of the last one ([how it works](docs/guess-and-check.md)) |
 | `vba/table_maker.bas` | The level data table: a sheet that runs one Excel formula over every game of a level, with What-If Analysis |
 | `vba/sync_template_from_repo.bas` | Brings the VBA and the kit in the template up to date with this repo |
-| `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from |
+| `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from: the published template will do |
+| `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA and kit with the repo |
 | `tools/run_setup.ps1`, `tools/compare_setup.py` | Run Setup on a set of practice cases and compare the result with finished templates |
 | `tools/score_blocks.py` | Scores the tables and maps Setup finds against a hand-classified list |
 | `tools/kit_check.py` | Checks that every kit file compiles and fits in a cell |
@@ -56,6 +70,12 @@ py -m unittest discover tests
 3. Read what changed, save the template and open it again.
 
 It needs File > Options > Trust Center > Macro Settings > Trust access to the VBA project object model. Edits you made to the VBA or the kit in the template itself are replaced, so make changes in the files here.
+
+## Publishing a release
+
+1. On main, with nothing uncommitted, build the template with `tools/build_template.ps1`. Publish that file as it is: Excel stores the folder of the last save in the workbook, so a copy saved elsewhere can give away your user name.
+2. Run `py tools/check_template.py`. It must say ok.
+3. `gh release create v0.1 "template/MEWC PiE Template.xlsm" --title "..." --notes "..."`
 
 Case files belong to their authors and are not in this repo.
 

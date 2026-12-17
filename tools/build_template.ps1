@@ -2,6 +2,8 @@
 # sample files, the Python kit, the VBA modules and the Setup button.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_template.ps1 -PrepFrom "<a template ready to solve>.xlsm"
+# The template itself will do as the sample, if -Out is another file. Check the result with
+# tools\check_template.py before you share it.
 #
 # Excel must allow it: File > Options > Trust Center > Macro Settings > Trust access
 # to the VBA project object model. The sample is opened read-only and never saved.
@@ -12,6 +14,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 if (-not $Out) { $Out = Join-Path $repo 'template\MEWC PiE Template.xlsm' }
+$Out = [IO.Path]::GetFullPath($Out)                     # Excel wants a full path with backslashes
+$PrepFrom = [IO.Path]::GetFullPath($PrepFrom)
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 
 $excel = New-Object -ComObject Excel.Application
@@ -31,6 +35,11 @@ try {
         try { $book.Names.Item($i).Delete() } catch { }    # Excel keeps its own _xlfn names
     }
     foreach ($address in 'C1', 'C2', 'C3') { [void]$prep.Range($address).MergeArea.ClearContents() }
+
+    # The sample's properties: its author, and any sensitivity label of somebody's employer
+    $book.RemoveDocumentInformation(8)
+    $book.RemovePersonalInformation = $false            # or Excel warns about privacy at every save
+    $book.Author = 'Eric Ashton'
 
     foreach ($component in @($book.VBProject.VBComponents)) {
         if ($component.Type -eq 1) { $book.VBProject.VBComponents.Remove($component) }

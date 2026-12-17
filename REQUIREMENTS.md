@@ -15,7 +15,7 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | [Guess-and-check](docs/guess-and-check.md), from a cell on the Case sheet | Done: `vba/guess_and_check.bas` and `vba/gc_buttons.bas` |
 | Level data table, for solving a level with one Excel formula | Done: `vba/table_maker.bas` |
 | Sync module, which brings the template up to date with the repo | Done: `vba/sync_template_from_repo.bas` |
-| Publishing the template workbook | Next |
+| Publishing the template workbook as a GitHub release | Ready: `tools/check_template.py` checks the file first (REL-1 to REL-3). No release yet |
 
 ## Overview
 
@@ -243,6 +243,14 @@ What happens to each module of the EFL template.
 | `utility_functions` | Kept, mostly as backup |
 | `utility_subs` | Kept, mostly as backup |
 
+## Release
+
+| ID | Requirement | Priority |
+|---|---|---|
+| REL-1 | The template is published as a file of a GitHub release. The repo itself holds text only | Must |
+| REL-2 | The published file holds the Prep sheet, the VBA and the kit, all as on main. It has no case content, no name but the author's, no sensitivity label, and no path or address of a person | Must |
+| REL-3 | The file is the one `tools/build_template.ps1` made, not saved again elsewhere, because Excel stores the folder of the last save in it | Must |
+
 ## Detection rules
 
 In `vba/find_blocks.bas`. The rules were worked out on the 77 practice cases and measured against the hand-classified blocks of Case Data Types v03 (T-4). White counts as no fill. "Labels" below means row numbers or column letters in even steps.
@@ -398,6 +406,7 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-16 | Guess-and-check on the practice cases, with every row of every level selected in turn, and simulated rounds against the answer keys | The right level, games, points, examples and hints are read. The guesses are those of the EFL version, unless a rule was changed on purpose | **Passed** in hidden Excel. All 525 levels are read right from each of their 21,501 rows: 365 with number answers get a sheet, the other 160 the message. The 221 levels with a number key were played for 12 rounds. The guesses are the same as in the EFL version on 213 levels with the score of the level, and on 212 with a tick per game. The others differ on purpose: the EFL version missed hints with a thousands separator or a missing space, guessed nothing when the bounds of a hint were reversed, lost the last digit of some decimals, and stopped with an error above 2 billion. A sheet takes 0.1 to 0.6 seconds. The buttons were not clicked by hand |
 | T-17 | The level data table on every level of the practice cases, with a formula over the inputs as the what-if formula | Every game gets the result for its own inputs, and the calculation mode and the clipboard are unchanged | **Passed** in hidden Excel on 524 of the 525 levels, with the Python cells taken out. The other has no columns besides the game number, and gets the message. With Python working, on two levels of 24 Hours of Le MEWC, the table and the answers linked back to the Case sheet stay right after a full recalculation |
 | T-18 | Sync with copies of the repo: the same files, changed, new and deleted modules and kit files, and a folder that is no repo | Afterwards every module and kit cell has the text of the repo. A second sync changes nothing. Calculation stays automatic | **Passed** in hidden Excel, also for modules used just before, and in 10 of 10 tries while Python was still calculating. The kit runs afterwards and the Setup button keeps its macro. Not tested by hand: the folder picker and the two message boxes |
+| T-19 | The release check on a fresh build, on an older build, and on files with planted problems | It passes the fresh build and names every problem in the others | **Passed.** It found the sample's author and sensitivity label in the older build, a folder with a user name in a build saved elsewhere, and all six planted problems: a path, a user name, a mail address, a changed kit cell, a second sheet and another author. Setup runs on three cases with the cleaned template, and the kit works within seconds of opening it |
 
 `tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
 
