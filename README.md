@@ -15,6 +15,7 @@ Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) ca
 | `vba/colour_maps.bas` | Writes the meaning of the colours on a map in a copy of its sheet, because Python in Excel cannot read fills |
 | `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step and any error |
 | `vba/guess_and_check.bas`, `vba/gc_buttons.bas` | Guess-and-check: the next column of guesses from the score of the last one ([how it works](docs/guess-and-check.md)) |
+| `vba/table_maker.bas` | The level data table: a sheet that runs one Excel formula over every game of a level, with What-If Analysis |
 | `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from |
 | `tools/run_setup.ps1`, `tools/compare_setup.py` | Run Setup on a set of practice cases and compare the result with finished templates |
 | `tools/score_blocks.py` | Scores the tables and maps Setup finds against a hand-classified list |
