@@ -150,8 +150,9 @@ Cleanup:
     Exit Sub
 
 ErrorHandler:
-    Call LogError(Err.Number, Err.Description, "setup_workbook")
-    MsgBox "Setup stopped: " & Err.Description, vbCritical, "Setup"
+    problem = Err.Description                   ' LogError clears it
+    Call LogError(Err.Number, problem, "setup_workbook")
+    If Application.Visible Then MsgBox "Setup stopped: " & problem, vbCritical, "Setup"
     Resume Cleanup
 End Sub
 
@@ -359,8 +360,13 @@ Private Sub import_case()
     If gCaseWasOpen Then
         Set case_workbook = Workbooks(case_filename)
     Else
+        On Error Resume Next
+        Set case_workbook = Nothing
         Set case_workbook = Workbooks.Open(Filename:=full_case_path, UpdateLinks:=0, _
                                            ReadOnly:=True, IgnoreReadOnlyRecommended:=True)
+        On Error GoTo ErrorHandler
+        If case_workbook Is Nothing Then Err.Raise vbObjectError + 521, "import_case", _
+            "Excel cannot open the case file. Open it by hand, save it under another name and use that." & vbLf & full_case_path
     End If
     Application.AskToUpdateLinks = prev_ask_update
     Application.AutomationSecurity = prev_auto_sec
@@ -1103,6 +1109,21 @@ Private Sub classify_rows()
         End If
     Next i
 
+    ' --- Bonus rows under a name of their own ("Bronze Dial") ---
+    ' Above the first level question, under a question header: a short text in B, points
+    ' in D and an empty answer cell.
+    Dim under_header As Boolean
+    For i = 1 To last_row_case
+        Select Case CStr(case_copy.Cells(i, 1).Value)
+            Case "Level Question", "Example Question": Exit For
+            Case "Header"
+                under_header = Not IsError(case_copy.Cells(i, 5).Value)
+                If under_header Then under_header = HasAnyWord(FoldText(CStr(case_copy.Cells(i, 5).Value)), ANSWER_WORDS)
+            Case "Instructions"
+                If under_header Then If IsNamedBonusRow(i) Then case_copy.Cells(i, 1).Value = "Bonus Question"
+        End Select
+    Next i
+
     ' --- Cross-validate each Header row ---
     ' A genuine header is always followed within a short window by a Bonus,
     ' Example, or Level Question row. A row that merely mentions "points" and
@@ -1760,6 +1781,17 @@ Public Function CountErrorCells(ws As Worksheet) As Long
         If IsError(arr) Then count = 1
     End If
     CountErrorCells = count
+End Function
+
+' === IsNamedBonusRow ===
+' A short text in B, a number above 0 in D and nothing in E.
+Public Function IsNamedBonusRow(ByVal r As Long) As Boolean
+    Dim b As Variant, d As Variant, e As Variant
+    b = case_copy.Cells(r, 2).Value: d = case_copy.Cells(r, 4).Value: e = case_copy.Cells(r, 5).Value
+    If IsError(b) Or IsError(d) Or IsError(e) Or IsEmpty(d) Then Exit Function
+    If Len(Trim$(CStr(b))) = 0 Or Len(CStr(b)) > 40 Or IsNumeric(b) Then Exit Function
+    If Not IsNumeric(d) Or Len(Trim$(CStr(e))) > 0 Then Exit Function
+    IsNamedBonusRow = CDbl(d) > 0
 End Function
 
 ' === IsHeaderRow ===

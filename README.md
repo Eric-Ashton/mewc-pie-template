@@ -1,10 +1,10 @@
 # MEWC Python in Excel template
 
+**Note: This template does not use AI - while AI helps prepare the template ahead of time, during the competition itself there are no AI API calls nor any other use of AI models.**
+
 Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) cases with Python in Excel. It is the successor to my formula library, [mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas).
 
 The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows.
-
-It is tested on 77 practice cases, but has not been used in a competition yet.
 
 ## Using the template
 
@@ -13,7 +13,9 @@ It needs Excel for Windows with Microsoft 365 and Python in Excel.
 1. Download the `.xlsm` file from [Releases](https://github.com/Eric-Ashton/mewc-pie-template/releases).
 2. Windows blocks macros in downloaded files: right-click the file, choose Properties, and tick Unblock.
 3. Open it. On the Prep sheet, fill in the case's folder (C1), the case's file name (C2) and a name for your solution, ending in .xlsm (C3).
-4. Click Setup. After a few seconds your solution file is ready: each level has a Python cell to finish, and its tables and maps are loaded.
+4. Click Setup. It saves the template, so the three inputs are still there if you want to run it again. After a few seconds your solution file is ready: each level has a Python cell to finish, and its tables and maps are loaded.
+
+Setup itself runs on your computer and goes to no web address. Python in Excel runs the finished Python cells in Microsoft's cloud, as it does for any workbook, and no AI model is involved there either. `tools/no_ai_check.py` checks the code for this after every change.
 
 ## What is in the repo
 
@@ -34,8 +36,10 @@ It needs Excel for Windows with Microsoft 365 and Python in Excel.
 | `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA and kit with the repo |
 | `tools/run_setup.ps1`, `tools/compare_setup.py` | Run Setup on a set of practice cases and compare the result with finished templates |
 | `tools/score_blocks.py` | Scores the tables and maps Setup finds against a hand-classified list |
+| `tools/made_up_case.py` | Writes made-up cases with many table layouts, and checks that Setup finds them all |
 | `tools/kit_check.py` | Checks that every kit file compiles and fits in a cell |
 | `tools/vba_check.py` | Finds reserved and undeclared names in the VBA without opening Excel |
+| `tools/no_ai_check.py` | Checks that the VBA and the kit have no way to reach an AI model, the web or another program |
 | `tools/replay_solves.py` | Runs solved workbooks with the old and new kit and compares the answers |
 | `tests/` | Tests for the kit |
 | `REQUIREMENTS.md` | What the template should do, what is decided and what is open |
@@ -75,9 +79,30 @@ It needs File > Options > Trust Center > Macro Settings > Trust access to the VB
 
 1. On main, with nothing uncommitted, build the template with `tools/build_template.ps1`. Publish that file as it is: Excel stores the folder of the last save in the workbook, so a copy saved elsewhere can give away your user name.
 2. Run `py tools/check_template.py`. It must say ok.
-3. `gh release create v0.1 "template/MEWC PiE Template.xlsm" --title "..." --notes "..."`
+3. `gh release create v0.2 "template/MEWC PiE Template.xlsm" --title "..." --notes "..."`
 
 Case files belong to their authors and are not in this repo.
+
+## Acknowledgements
+Thank you to the MS Excel World Championship / Excel esports community members who
+shared code, helped, and inspired this library:
+
+- **Jasper van Merle** — for proving Python in Excel could be competitive in MEWC, and for: [Blog post](https://techcommunity.microsoft.com/blog/microsoft365insiderblog/6-python-in-excel-techniques-worth-stealing-from-an-excel-champion/4552793) · [Podcast 1](https://www.youtube.com/watch?v=NLto6alAlAs&t) · [Podcast 2](https://www.youtube.com/watch?v=O7s3bOszJyY&t)
+- **Diarmuid Early** — [YouTube](https://www.youtube.com/@DimEarly) · [Lambda video](https://www.youtube.com/watch?v=257yIalp5DU)
+- **Hayden Wiseman** — [YouTube](https://www.youtube.com/@ExcelFinance-j2p)
+- **Brittany Deaton** — [Lambda video](https://www.youtube.com/watch?v=UEtRNvZDCD8)
+- **Lorenzo Foti** — [YouTube](https://www.youtube.com/@LorenzoFoti)
+- **Jeremy Freelove** — [YouTube](https://www.youtube.com/@ExcelGladiator-365)
+- **Julian Poeltl** — [YouTube](https://www.youtube.com/@excelwithExcel-xlsx)
+- **Bo Rydobon** — [YouTube](https://www.youtube.com/@ExcelWizard/videos)
+- **Juan José Cifuentes** — [YouTube](https://www.youtube.com/@excelmanchile)
+- **Coby Dombowsky**
+- …and anyone else I forgot!
+
+### About Excel esports
+- <https://excel-esports.com/>
+- [The New York Times — Microsoft Excel World Championships](https://www.nytimes.com/2025/01/20/us/microsoft-excel-world-championships.html)
+- [The Wall Street Journal — Microsoft World Excel Championships](https://www.wsj.com/tech/microsoft-world-excel-championships-las-vegas-448c5f0b)
 
 ## License
 

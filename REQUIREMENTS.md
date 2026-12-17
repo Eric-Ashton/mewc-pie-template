@@ -2,6 +2,10 @@
 
 Eric Ashton · started Dec 15, 2026. This is a working document: it changes with the code, in the same commit, and Git holds its history. Nothing in it is final.
 
+> **Note: This template does not use AI - while AI helps prepare the template ahead of time, during the competition itself there are no AI API calls nor any other use of AI models.**
+>
+> The requirements behind this are AI-1 to AI-3, under [No AI](#no-ai).
+
 ## Status
 
 | Part | State |
@@ -9,9 +13,9 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | Writing Python cells from VBA (PY-1, PY-5) | Done and tested in Excel: `vba/python_cells.bas` |
 | Python kit (KIT requirements) | Done: `kit/`, with tests |
 | Setup steps that follow fixed rules: import, row labels, level cells, bonus block, AG, Hints | Done: `vba/setup_workbook_subs.bas` and `vba/level_cells.bas`. Run on all 77 practice cases ([results](#acceptance)) |
-| [Detection rules](#detection-rules): finding, typing, naming and loading every table and map | Done: `vba/find_blocks.bas` and `vba/block_code.bas`. On the 270 classified tables and maps, 259 load usable ([what it gets wrong](docs/detection-misses.md)) |
-| [Colours](#colours): reading colour keys, and copies of maps whose meaning is in the fills | Done: `vba/colour_maps.bas`. 71 of the 85 maps and sets of maps in the practice cases have a copy, 25 of them with words from a colour key |
-| [DebugPython](#debug-copies), on Ctrl+Shift+Q | Done: `vba/debug_python.bas` and `kit/10_debug.py`. |
+| [Detection rules](#detection-rules): finding, typing, naming and loading every table and map | Done: `vba/find_blocks.bas` and `vba/block_code.bas`. On the 270 classified tables and maps, 262 load usable ([what it gets wrong](docs/detection-misses.md)) |
+| [Colours](#colours): reading colour keys, and copies of maps whose meaning is in the fills | Done: `vba/colour_maps.bas`. 68 of the 82 maps and sets of maps in the practice cases have a copy, 25 of them with words from a colour key |
+| [DebugPython](#debug-copies), on Ctrl+Shift+Q | Done: `vba/debug_python.bas` and `kit/10_debug.py` |
 | [Guess-and-check](docs/guess-and-check.md), from a cell on the Case sheet | Done: `vba/guess_and_check.bas` and `vba/gc_buttons.bas` |
 | Level data table, for solving a level with one Excel formula | Done: `vba/table_maker.bas` |
 | Sync module, which brings the template up to date with the repo | Done: `vba/sync_template_from_repo.bas` |
@@ -73,7 +77,7 @@ The run follows the order of `setup_workbook` in `setup_workbook_subs.bas`. Seve
 | Step | Stage | EFL sub today | In the PiE setup |
 |---|---|---|---|
 | 1 | Check the three Prep inputs before anything is saved | `case_inputs_valid` | Reused, plus a check of the model file name |
-| 2 | Back up any existing model file, Save As, open the case read-only, copy its sheets in | `import_case` | Reused, including its question before overwriting |
+| 2 | Save the template, back up any existing model file, Save As, open the case read-only, copy its sheets in | `import_case` | Reused, including its question before overwriting |
 | 3 | Pin the Normal style and restore column widths | `set_normal_style` | Reused |
 | 4 | Label every row of the Case sheet: instructions, level header, example, question, bonus | `classify_rows` | Reused. Its labels drive steps 8 to 11 |
 | 5 | Find and classify every data block on every sheet | None | New (DATA requirements) |
@@ -89,6 +93,16 @@ The run follows the order of `setup_workbook` in `setup_workbook_subs.bas`. Seve
 Dropped: `create_level_worksheets`, `align_level_worksheets` and `create_internal_links`, which exist only to serve the level tabs.
 
 ## Requirements
+
+### No AI
+
+| ID | Requirement | Priority |
+|---|---|---|
+| AI-1 | Nothing in the template calls an AI model: no API call, no Copilot function or add-in, no prompt. The VBA and the kit are fixed rules written beforehand, and the same file always gives the same result | Must |
+| AI-2 | The VBA makes no web request and starts no other program. Setup works on the computer alone. The only code that runs elsewhere is the Python in the cells, which Excel sends to Microsoft's Python service, as it does for every workbook with Python in it | Must |
+| AI-3 | `tools/no_ai_check.py` checks AI-1 and AI-2 on every push. It holds a list of the Windows objects and Python modules that may be used, so anything new fails until it is added by hand | Must |
+
+### How to read the rest
 
 Each requirement has an ID so it can be ticked off in testing. "Must" means the template is not usable without it. The rules behind the DATA group are in [Detection rules](#detection-rules), and the exact text of every generated cell in [Generated code](#generated-code).
 
@@ -112,7 +126,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | KIT-4 | `xround` rounds to 15 significant digits first, then to the places asked for with halves away from zero, so it agrees with Excel where Python's floats do not. Text, blanks, TRUE and FALSE pass through unchanged | Must |
 | KIT-5 | Every public name in the kit starts with x or X, so a solve can use ordinary names freely. A solve that names a variable `time` must not break `@xrun` | Must |
 | KIT-6 | A change to the kit passes its tests and gives the same answers on the solved practice files (`tools/replay_solves.py`) | Must |
-| KIT-7 | A debug copy never changes an answer. `xdebug` lets it work on copies of every variable and puts the originals back when it is done. It also stops the copy after 500 prints (`XPRINTS`) and shortens a value of 2,000 characters or more | Must |
+| KIT-7 | A debug copy never changes an answer. `xdebug` lets it work on copies of every variable and puts the originals back when it is done. It also stops the copy after 500 prints (`XPRINTS`) and shortens a value of 2,000 characters or more. A helper that prints more than 100 times in a row goes quiet until the level function prints again, so that a busy helper does not use up the prints | Must |
 
 ### Prep and files
 
@@ -120,7 +134,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 |---|---|---|
 | PREP-1 | The three inputs are in C1 to C3 | Must |
 | PREP-2 | The inputs are checked before anything else. The folder and case file checks and their messages come from `case_inputs_valid`. The model file name check is new: the name is filled in, is a valid file name ending in .xlsm, and is not the case file or the template itself. Any failure stops the run with a message, and the workbook is left exactly as it was: nothing saved and nothing half built | Must |
-| PREP-3 | If the model file already exists, the setup asks before overwriting it. Yes backs it up first. No stops the run with nothing saved or changed. The template file itself is never saved either, where the EFL setup saved it first. The author's case file is opened read-only and never saved | Must |
+| PREP-3 | If the model file already exists, the setup asks before overwriting it. Yes backs it up first. No stops the run with nothing saved or changed. Otherwise the template itself is saved first, as the EFL setup does, so C1 to C3 are still filled in when you open it to run again. If it cannot be saved, because it is read-only, the run goes on and ErrorLog says so. The author's case file is opened read-only and never saved | Must |
 | PREP-4 | The finished workbook contains no LAMBDA: no Lamb sheet, no defined name holding a LAMBDA, and no formula written by the setup that calls one. A LAMBDA the case author defined stays, because the author's own sheets use it (Powerlifting and The World Calendar have one) | Must |
 | PREP-5 | Prep has one button, Setup, which runs the whole sequence once. It is the form-control button already on your PiE Prep sheet, over P1 to S3. It is the only button in the template outside the guess-and-check sheets | Must |
 | PREP-6 | The model file is saved with calculation set to automatic, so it opens that way the next time. Decided Dec 15, 2026, knowing that Partial mode runs only the edited cell ([What Excel does](#what-excel-does)): automatic always shows the effect of an edit on every level | Must |
@@ -142,10 +156,11 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | ID | Requirement | Priority |
 |---|---|---|
 | DATA-1 | Every visible sheet except Prep, AG, Hints, ErrorLog, _blocks and any Answers sheet is scanned and split into blocks separated by blank rows and columns | Must |
-| DATA-2 | Each block gets one of the types in Case Data Types v03: Record table, Lookup, Cross-tab, List, Text, Table collection, Map, Map collection, Example or Ignore | Must |
+| DATA-2 | Each block gets one of the types in Case Data Types v03: Record table, Lookup, Cross-tab, List, Text, Table collection, Map, Map collection, Example or Ignore. Two types are new: a Value collection, one cell that stands under the same label on every sheet of a set, and a Long text, a story of 500 characters or more in one cell of a data sheet | Must |
 | DATA-3 | Each block gets a scope: whole case, intro (on the Case sheet above the Questions heading), or in-line in Level n when it sits on the Case sheet between the previous level's last game and this level's | Must |
 | DATA-4 | The result is written to a hidden sheet named _blocks, the last tab, one row per block: sheet, range, type, scope, variable name, the cell that loads it, attributes, where the name came from and a confidence flag. Under it sits the colour legend: map, fill, what was written in the copy, and the number of cells, with at most 40 fills per map. The levels come first. Their rows have no variable name, because no variable holds a whole level table: a level is reached through its function and its games list, and answers across levels are read from AG. The sheet is a record for reading and for testing the VBA | Must |
 | DATA-5 | A sheet is read in two calls, never cell by cell: `Range.Value` for the values and `Range.Value(11)`, the same range as XML, for fills, bold, merged cells and column widths. The scan of the largest practice case takes 1.4 seconds | Must |
+| DATA-6 | The rules look at the shape of the data and never at the subject of a case: no rule names a case, a sport or a kind of data. The only words they know are those the cases share, such as example, guide, points, answer, difficulty and level. They are tested on cases that were not used to make them, and on made-up layouts (T-20) | Must |
 
 ### Colour
 
@@ -163,7 +178,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 
 | ID | Requirement | Priority |
 |---|---|---|
-| SET-1 | The setup cell goes in column B, in the blank row under the "Questions" label and above Level 1, with a yellow fill. This is where the practice files have it | Must |
+| SET-1 | The setup cell goes in column B, in the blank row under the "Questions" label and above Level 1, with a yellow fill. This is where the practice files have it. The label is the last short text between the bonuses and Level 1 that starts with "Quest" and has no number in it, or else the first text under the bonuses. If there is none, or no blank row under it, the cell goes in the nearest blank row above Level 1. It is always written, because without it no table is loaded | Must |
 | SET-2 | It holds one group of lines per block whose scope is whole case or intro and whose type is Record table, Lookup, Cross-tab, List, Text, Table collection, Map or Map collection. Blocks come in tab order | Must |
 | SET-3 | Each group ends with a `print` naming the kind, the variable and its headers, keys or shape, as the practice files do | Must |
 | SET-4 | Maps are written as `XMap(xl(range), "first cell")`, and map collections as a dict of them. A table collection is a dict of tables | Must |
@@ -188,7 +203,7 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 
 | ID | Requirement | Priority |
 |---|---|---|
-| BON-1 | Bonus rows are the rows above Level 1 whose label is "Bonus" or "Trivia" plus a number or letter, with points in D and an empty answer cell in E | Must |
+| BON-1 | Bonus rows are the rows above Level 1 whose label is "Bonus" or "Trivia" plus a number or letter, with points in D and an empty answer cell in E. A row with a name of its own ("Bronze Dial") counts too when it stands under a header with Points and Answer and has points in D and nothing in E ("Side Quest 1 (Easy)") | Must |
 | BON-2 | The bonus block, with its title and header rows, is copied in columns B to F with its formats to the bottom of the Case sheet, below the last level | Must |
 | BON-3 | Each answer cell at the top becomes a link to its copy: E33 holds `=E365` in 24 Hours of Le MEWC | Must |
 | BON-4 | Each answer cell in the bottom copy is a Python cell holding only a comment made from the case's own label: `#Bonus A` where the case says Bonus A, `#Bonus 1` where it says Bonus 1. All of them are then listed in the Python editor from the start. The cell and the link above it display None until the bonus is solved | Must |
@@ -219,7 +234,7 @@ These are listed so the template is complete. They are built separately from the
 
 | ID | Requirement | Priority |
 |---|---|---|
-| MAC-1 | DebugPython is a VBA sub on Ctrl+Shift+Q. With a Python cell selected, or one of its answers, it writes a debug copy of the code into the first empty cell going straight up. Pressed again after an edit, it replaces that copy. The whole code stands in a traceback `try` block, so an error anywhere in the cell is reported. Inside the level function it prints each assignment and each `return`: the line itself, then the line with its values. The line that plays all the games is commented out, so the prints cover the example. The rules are under [Debug copies](#debug-copies) | Must |
+| MAC-1 | DebugPython is a VBA sub on Ctrl+Shift+Q. With a Python cell selected, or one of its answers, it writes a debug copy of the code into the first empty cell going straight up. Pressed again after an edit, it replaces that copy. The whole code stands in a traceback `try` block, so an error anywhere in the cell is reported. Inside every function defined in the cell it prints each assignment and each `return`: the line itself, then the line with its values. The line that plays all the games is commented out, so the prints cover the example. The rules are under [Debug copies](#debug-copies) | Must |
 | MAC-2 | Ctrl+Shift+Q is the only keyboard shortcut in the template. The four EFL shortcuts are removed. Their subs may stay in the workbook as backup | Must |
 | MAC-3 | Guess-and-check keeps its two entry points, `create_gc_sheet` and `create_gc_sheet_alt`, and its feedback buttons. It is started from the Case sheet with one cell selected anywhere in a level, and it builds its sheet for that level. It does not need a level tab. A level whose example answer is not a single number gets a message and no sheet. The rules are in [docs/guess-and-check.md](docs/guess-and-check.md) | Must |
 | MAC-4 | The level data table works as in the current template: `create_MEWC_level_table` builds its what-if sheet from a level's input range selected on the Case sheet. Select the table from its header row to its last game, with the game numbers in the first column. The sheet leaves out the Answer column and the check column beside it: with them it would depend on the level's Python cell, and every game but the first would show #CALC! after a recalculation. The formula must be an Excel formula, not Python (see [What Excel does](#what-excel-does)). It does not change the clipboard | Must |
@@ -270,26 +285,34 @@ Maps are looked for first, and their cells are then left out of the search for t
 1. **Cutting.** What is left is cut at blank rows and columns, then into pieces that touch only at a corner. A blank cell counts when its fill differs from all four neighbours, because it can be the key of a legend.
 2. **Tables that touch** are split where the header repeats itself, where each has its own title, or where the columns end at two different rows.
 3. **Trimming.** Title rows above the header, a heading down the side, a note or total underneath and blank edges are cut off.
-4. **Header.** The first row is a header when it is bold or filled and the next row is not, or when it is text above a column of numbers.
+4. **Header.** The first row is a header when it is bold or filled and the next row is not, or when it is text above a column of numbers. A list is also given a header when its first cell has the fill of the header of a table beside it.
+5. **Headers of two or three rows**, such as names with units under them, or groups of columns over the names. When the first row has a different text for every column, those are the names. Otherwise the lowest text that no other column has is the name.
+6. **Headers apart.** A strip of texts one or two blank rows above a table without a header, on the same columns, holds its column names. Labels on the same rows, one or two blank columns to the left of a block of numbers, are its row names, and the block is then a Cross-tab. When the strip has two rows, the first gives the names and the two together are loaded as a Lookup.
+7. **Records side by side.** When every row holds one sort of value and the columns mix them, each column is a record. The table is turned. A first column of different texts then gives the field names.
 
 | Type | Rule |
 |---|---|
 | Text, List | One column. Text when the values are longer than 25 characters on average |
 | Lookup | Two columns, with no repeats in the first or with fills as keys |
-| Cross-tab | No repeats down the first column or across the first row, and one of these: the corner is empty, the same names stand on both sides, the row heads have a fill of their own, or the body is all one sort of value under a row of numbers |
+| Cross-tab | No repeats down the first column or across the first row, and one of these: the corner is empty, the same names stand on both sides, the row heads have a fill of their own, or the body is all one sort of value under a row of numbers that stands out or goes up |
 | Record table | Any other table |
+| Long text | One cell with 500 characters or more, alone in its block. It is loaded, and its length is printed |
 | Example | The title or the sheet name says example, guide or visualisation. Not loaded |
-| Ignore | Fewer than two values, or a short text. Not loaded |
+| Ignore | Fewer than two values, or a text shorter than that. Not loaded |
 
 ### The Case sheet
 
-The level tables are left out, and so is prose: a long text merged over three or more columns, or a text with nothing beside it. A table counts only with a header that looks different from the next row. Row labels one or two columns to the left of a table are taken in, and make it a Cross-tab.
+The level tables are left out, and so is prose: a long text merged over three or more columns, or a text with nothing beside it. A table counts when its header looks different from the next row, when its names stand apart (rule 6 above), or when it is a solid table of short values above the Questions heading. A table of contents, with the levels or their difficulty and points, is left out. Row labels one or two columns to the left of a table are taken in, and make it a Cross-tab.
 
 ### Collections
 
 - The same map range on two or more sheets is a map collection.
 - Three or more tables with the same header, or at the same place on their sheets, are a table collection. So are three or more on one sheet in the same column with the same number of rows.
 - A table repeated word for word on several sheets is loaded once.
+- A sheet with the same sort of values at the same place belongs to the collection too when the table there touches something else, or has an empty last column. All its tables are then read at the same width.
+- When the "headers" of the tables in a collection are values that come back in the other tables, they are data, and the tables are read without a header. If they are also at least three times as wide as tall, the records stand side by side.
+- Each member gets a key: its sheet name when every member has a sheet of its own. Otherwise it is the title above it, then the text right above its first column, then the label in the first cell of a coloured map, then a number. The first of these that gives every member a different key is used for all.
+- On sheets that share a collection, a cell with the same label on every sheet (at its left or above it) and different values is a Value collection.
 
 ### Names
 
@@ -297,7 +320,7 @@ The first of these that makes a name not yet used: the text in the three rows ab
 
 ### Uncertain blocks
 
-A block is marked uncertain, in _blocks and in ErrorLog, when the fills of a map could not be copied, when a lookup's keys are still only fills, when no header row was recognised, when the row labels stand apart from the numbers, or when the tables of a collection differ in their columns. That is 25 of the 301 blocks loaded in the 77 cases.
+A block is marked uncertain, in _blocks and in ErrorLog, when the fills of a map could not be copied, when a lookup's keys are still only fills, when no header row was recognised, when the row labels stand apart from the numbers, or when the tables of a collection differ in their columns. That is 21 of the 300 blocks loaded in the 77 cases.
 
 ## Colours
 
@@ -327,16 +350,22 @@ In `vba/block_code.bas`. Every group of lines ends in a `print`, the groups are 
 | Type | Lines |
 |---|---|
 | Record table | `drivers = xl("Drivers!B4:J184", headers=True)` |
+| Record table with a header of several rows | `flows = xl("Flows!A1:K367", headers=True).iloc[1:].reset_index(drop=True).infer_objects()`, or the rows under the header with the names written out: `.set_axis(["Town", "Boat", "Bus"], axis=1)` |
+| Record table with its header apart | `orders = xl("Orders!B5:D20").set_axis(xl("Orders!B3:D3").values[0], axis=1)` |
+| Record table with the records side by side | `heroes = xl("Heroes!B2:K4").set_index(0).T.infer_objects()`, or without `.set_index(0)` when there are no field names |
 | Lookup | The same, then `notes = notes.set_index(notes.columns[0]).iloc[:, 0]`. When the keys are fills that were not copied it stays a Dataframe |
 | Cross-tab | The same, then `distances = distances.set_index(distances.columns[0])` |
 | Cross-tab with labels apart | `time_travel = xl("G155:I157", headers=True)`, then `time_travel.index = xl("E156:E157")[0]` |
+| Cross-tab with both names apart | `costs = xl("G36:O46").set_axis(xl("G33:O33").values[0], axis=1)`, then `costs.index = xl("D36:D46")[0]`. A second row of names is loaded as `costs_names` |
 | List | `ports = xl("Distances!N5:N7")[0]`, or `.iloc[:, 0]` after `headers=True`. A list along a row ends in `.iloc[0]` |
 | Text | `lyrics = xl("Song!B2:B90")[0].dropna()` |
 | Map | `numbers = XMap(xl("Numbers!A1:Y25"), "A1")` |
 | Fill map | The same from the value copy: `track = XMap(xl("'Track values'!B1:N33"), "B1")` |
 | Fills of a value map | A second group of lines: `numbers_fill = XMap(xl("'Numbers fills'!A1:Y25"), "A1")` |
 | Map collection | A dict of such maps: `"Area1": XMap(xl("Area1!A1:P16"), "A1"),` |
-| Table collection | A dict of tables, then `programs = pd.concat(programs, names=["sheet", "row"]).reset_index()`. On one sheet the first name is `group` |
+| Table collection | A dict of tables, then `programs = pd.concat(programs, names=["sheet", "row"]).reset_index()`. On one sheet the first name is `group`, or the word the titles share: `day` for Day 1, Day 2. Records side by side are turned in the same line: `pd.concat({k: v.T.infer_objects() for k, v in results.items()}, ...)` |
+| Long text | `diary = xl("Diary!B2")` |
+| Value collection | `rooms = pd.Series({"North": xl("North!B4"), "South": xl("South!B4")}, name="Rooms")` |
 
 | Kind | Print |
 |---|---|
@@ -351,7 +380,7 @@ A block without a header row is read without `headers=True`. The members of a co
 
 In `vba/debug_python.bas`, with `xdebug` from the kit. The copy starts with a line such as `#Debug copy of E240`, which is how the macro finds it again. To get rid of a copy, clear its cell.
 
-| Line in the level function | What is added |
+| Line in a function | What is added |
 |---|---|
 | `night = (hour - 16) % 24` | After it: the line, then `2 = (18 - 16) % 24` |
 | `return base * (1+extra)` | Before it: the line, then `30.1 * 1.05`. In a return, a bracket without brackets inside is shown as its value |
@@ -360,7 +389,7 @@ In `vba/debug_python.bas`, with `xdebug` from the kit. The copy starts with a li
 | `if hit: return 0`, `a = 1; b = 2` | It is split over more lines, so that each print runs only when its statement does |
 | `v = cost[town] if town else 0`, `and`, `or`, comprehensions | Only plain names are shown as values. `cost[town]` may be skipped by the line, so it is not looked up again |
 
-- **Which functions.** The functions named `l1`, `l2` and so on. A cell without one gets the prints in all its functions.
+- **Which functions.** Every function defined in the cell, helpers included. Lines outside a function get no prints.
 - **Commented out.** The line that plays all the games, such as `picks5 = [xround(l5(x)) for x in games5]`, and later lines that use its result. `games5` stays. A line that prepares something for the level stays too. Remove the `# ` to see every game.
 - **Never called twice.** A print shows the arguments of a call and not its result, so it cannot use up an iterator or move a piece.
 - **Long code.** When the copy would not fit in a cell, it prints only the results and says so on its first line. In the solved practice files this happened only to the kit's own cells.
@@ -391,7 +420,7 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-1 | The PY-1 scratch test | A VBA-written cell holding 8,000 characters, double quotes and a percent sign calculates | **Passed** |
 | T-2 | Level cells on all 77 cases | Each level's cell address, example range and games range equal those in the delivered practice template | **517 of 525.** The 8 others are Lost Instructions (6), Origami and The Grand Excel Fair (1 each), where the templates have a fix made by hand or inputs no rule would pick. All 525 cells are in the right place, and 315 have the same argument names |
 | T-3 | Bonus rows | On the five sample cases, the same bonus answer cells as in the sample. On the other 72, whose templates have no bonus block, every Bonus or Trivia row in the case has its cell | **Passed.** 384 bonuses in 77 cases |
-| T-4 | Block types on the 265 hand-checked or viewed rows of Case Data Types v03 | Type and range agree on at least 90% of the Tables and Grids rows, and every miss is listed with its reason | **Just short: 239 of 270 (89%).** 259 (96%) are usable as loaded. [The misses](docs/detection-misses.md) |
+| T-4 | Block types on the 265 hand-checked or viewed rows of Case Data Types v03 | Type and range agree on at least 90% of the Tables and Grids rows, and every miss is listed with its reason | **Just short: 242 of 270 (89.6%).** 262 (97%) are usable as loaded. [The misses](docs/detection-misses.md) |
 | T-5 | The setup cell in Excel, all 77 cases | It runs with no error and prints one line per loaded block | **Passed.** Every loaded name is present at the end in all 77: 55 cases on Dec 15, before the colour copies were added, and the other 22 on Dec 16. Those 22 and 10 of the 55 were run with the colour copies, and Python in Excel counts all 263 fills of their 35 coloured maps as the legend on _blocks does. With a stand-in for `xl()` outside Excel, all 77 run and print their 353 lines, and in 71 of 71 coloured maps Python counts as many cells of each fill as the legend on _blocks |
 | T-6 | Value copies on three fill maps checked by eye, starting with the Track sheet of 24 Hours of Le MEWC | Every cell of the copy holds the legend meaning of the original cell's fill | **Passed**, by comparison instead of by eye: the four copies in the sample files are the same in all 4,436 cells with a value, and so are their 21 legend rows. On all 77 cases, the 98 copied sheets were checked against a separate reading of the original fills |
 | T-7 | The bonus block | Top links, placeholder cells and the spilled check copies match the five samples, and are present and formatted on every other case | **Passed** for links, cells and checks on all 77. The formats were compared on the five samples |
@@ -407,6 +436,9 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-17 | The level data table on every level of the practice cases, with a formula over the inputs as the what-if formula | Every game gets the result for its own inputs, and the calculation mode and the clipboard are unchanged | **Passed** in hidden Excel on 524 of the 525 levels, with the Python cells taken out. The other has no columns besides the game number, and gets the message. With Python working, on two levels of 24 Hours of Le MEWC, the table and the answers linked back to the Case sheet stay right after a full recalculation |
 | T-18 | Sync with copies of the repo: the same files, changed, new and deleted modules and kit files, and a folder that is no repo | Afterwards every module and kit cell has the text of the repo. A second sync changes nothing. Calculation stays automatic | **Passed** in hidden Excel, also for modules used just before, and in 10 of 10 tries while Python was still calculating. The kit runs afterwards and the Setup button keeps its macro. Not tested by hand: the folder picker and the two message boxes |
 | T-19 | The release check on a fresh build, on an older build, and on files with planted problems | It passes the fresh build and names every problem in the others | **Passed.** It found the sample's author and sensitivity label in the older build, a folder with a user name in a build saved elsewhere, and all six planted problems: a path, a user name, a mail address, a changed kit cell, a second sheet and another author. Setup runs on three cases with the cleaned template, and the kit works within seconds of opening it |
+| T-20 | Cases the detection rules were not made on: 23 other case files, and made-up cases with 13 kinds of layout (`tools/made_up_case.py`) | Setup runs, all loading code works, and in the made-up cases every layout gets the right range and type | **Passed.** In ten made-up cases run for the first time after the rules were finished, all 13 layouts are right. [Details](docs/detection-misses.md#cases-the-rules-were-not-made-on) |
+| T-21 | What the yellow cells load on all 77 cases, against the hand-built ready-to-solve files | No table or map of the hand-built files is missing, and each difference has a reason | **None missing.** Of 330, 277 are the same, 4 have other labels, and 49 differ, mostly in the edge of a map |
+| T-22 | The no-AI check (AI-3) on the repo, and on code with planted problems | It passes the repo and names every planted problem | **Passed.** It runs on every push |
 
 `tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
 
