@@ -251,7 +251,7 @@ Private Sub note_doubts(ByVal i As Long)
             doubt = "the keys are colours, which xl() does not read"
         ElseIf .labels > 0 Or .head_col > 0 Then
             doubt = "the row labels stand apart from the numbers"
-        ElseIf Not .headed And .head_row = 0 And Not .field_names And (.kind = "Record table" Or .kind = "Lookup" Or .kind = "Cross-tab") Then
+        ElseIf Not .headed And .head_row = 0 And .heads_of = 0 And Not .field_names And (.kind = "Record table" Or .kind = "Lookup" Or .kind = "Cross-tab") Then
             doubt = "no header row was recognised"
         End If
     End With

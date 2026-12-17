@@ -320,7 +320,7 @@ The first of these that makes a name not yet used: the text in the three rows ab
 
 ### Uncertain blocks
 
-A block is marked uncertain, in _blocks and in ErrorLog, when the fills of a map could not be copied, when a lookup's keys are still only fills, when no header row was recognised, when the row labels stand apart from the numbers, or when the tables of a collection differ in their columns. That is 21 of the 300 blocks loaded in the 77 cases.
+A block is marked uncertain, in _blocks and in ErrorLog, when the fills of a map could not be copied, when a lookup's keys are still only fills, when no header row was recognised, when the row labels stand apart from the numbers, or when the tables of a collection differ in their columns. That is 20 of the 300 blocks loaded in the 77 cases.
 
 ## Colours
 
