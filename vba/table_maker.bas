@@ -21,13 +21,18 @@ Option Explicit
 '     3. Sheet _T1 (or next free _Tn) is added to the workbook and populated:
 '          A1..    header row from the input (values + formatting)
 '          A2      first game number (as value)
-'          B2      =XLOOKUP(A2, <game# column on case>, <full input on case>)
+'          B2      =XLOOKUP(A2, <game# column on case>, <input on case>)
 '                  so it spills the matching row's data horizontally
+'          The Answer column and the check beside it are left out. With them, the
+'          sheet depends on the level's Python cell, and then every game of the
+'          what-if table turns into #CALC! when that cell runs again.
 '          B4      empty, yellow fill - drop your target formula here
 '          A5..    every game number from the leftmost column (blanks skipped)
 '     4. Fill B4 with your target formula (referring back to B2#), select
 '        A4:B<last> (or wider), Data > What-If Analysis > Data Table, use A2
 '        as the Column input cell.
+'        Use an Excel formula in B4, not Python. Excel runs Python right in only one
+'        what-if table per workbook: in a second one every game gets the same answer.
 '==============================================================================
 
 ' -----------------------------------------------------------------------------
@@ -135,9 +140,13 @@ Public Sub create_MEWC_level_table()
     Dim src_val As Variant
     Dim dest_row As Long
     Dim r As Long
+    Dim answer_col As Long
+    Dim check_col As Long
+    Dim kept As Long
+    Dim in_run As Boolean
+    Dim runs As Long
     Dim next_num As Long
     Dim sheet_prefix As String
-    Dim lookup_addr As String
     Dim return_addr As String
     Dim prev_screen As Boolean
     Dim prev_calc As XlCalculation
@@ -192,18 +201,43 @@ Public Sub create_MEWC_level_table()
     ' --- Copy header row (values + formatting) into A1 of table_sheet -------
     ' Values only, because formulas would refer back to case_sheet cells. Not
     ' with Copy: that empties the clipboard, even with a Destination.
+    ' return_addr collects the ranges of the same columns for the XLOOKUP. The sheet
+    ' name is in single quotes, so names with spaces or special characters work.
+    sheet_prefix = "'" & Replace(case_sheet.Name, "'", "''") & "'!"
+    Set input_data_range = input_range.Offset(1, 0).Resize( _
+        input_range.Rows.count - 1, input_range.Columns.count)
+    answer_col = answer_column(input_range)
+    If answer_col > 0 Then
+        check_col = answer_col + 1      ' it has no header
+        If Len(Trim$(input_range.Cells(1, check_col).Text)) > 0 Then check_col = 0
+    End If
     For r = 1 To input_range.Columns.count
-        copy_look input_range.Cells(1, r), table_sheet.Cells(1, r)
-        table_sheet.Cells(1, r).Value = input_range.Cells(1, r).Value
+        If r > 1 And (r = answer_col Or r = check_col) Then
+            in_run = False
+        Else
+            kept = kept + 1
+            copy_look input_range.Cells(1, r), table_sheet.Cells(1, kept)
+            table_sheet.Cells(1, kept).Value = input_range.Cells(1, r).Value
+            If r > 1 Then
+                If in_run Then          ' make the last range one column wider
+                    return_addr = Left$(return_addr, InStrRev(return_addr, ":") - 1)
+                Else
+                    return_addr = return_addr & IIf(runs > 0, ",", "") & sheet_prefix & _
+                                  input_data_range.Cells(1, r).Address
+                    runs = runs + 1
+                End If
+                return_addr = return_addr & ":" & _
+                              input_data_range.Cells(input_data_range.Rows.count, r).Address
+                in_run = True
+            End If
+        End If
     Next r
+    If runs > 1 Then return_addr = "HSTACK(" & return_addr & ")"
 
     ' --- Write game numbers from leftmost column of input_range -------------
     ' Skip the top cell (header) and any truly blank cells. Keep non-numeric
     ' entries like "Example4a" verbatim - they're valid game identifiers for
     ' the XLOOKUP.
-    Set input_data_range = input_range.Offset(1, 0).Resize( _
-        input_range.Rows.count - 1, input_range.Columns.count)
-
     dest_row = 5
     have_first = False
     For r = 1 To input_data_range.Rows.count
@@ -231,22 +265,12 @@ Public Sub create_MEWC_level_table()
     table_sheet.Range("B4").Interior.Color = RGB(255, 255, 0)
 
     ' --- B2: XLOOKUP that spills the matching row's data --------------------
-    ' Return columns 2..N of input_data_range (skip the game-number column
-    ' itself, since A2 already holds it). That way the spilled row starting
-    ' at B2 lines up column-for-column with the header row starting at B1.
-    ' Sheet name wrapped in single quotes (with any embedded quotes doubled)
-    ' so sheets containing spaces or special characters work.
-    Dim return_data_range As Range
-    Set return_data_range = input_data_range.Offset(0, 1).Resize( _
-        input_data_range.Rows.count, input_data_range.Columns.count - 1)
-    sheet_prefix = "'" & Replace(case_sheet.Name, "'", "''") & "'!"
-    lookup_addr = input_data_range.Columns(1).Address( _
-                      RowAbsolute:=True, ColumnAbsolute:=True)
-    return_addr = return_data_range.Address( _
-                      RowAbsolute:=True, ColumnAbsolute:=True)
-    table_sheet.Range("B2").Formula2 = _
-        "=XLOOKUP(A2," & sheet_prefix & lookup_addr & _
-        "," & sheet_prefix & return_addr & ")"
+    ' Without the game-number column, since A2 already holds it. That way the
+    ' spilled row starting at B2 lines up with the header row starting at B1.
+    If runs > 0 Then
+        table_sheet.Range("B2").Formula2 = "=XLOOKUP(A2," & sheet_prefix & _
+            input_data_range.Columns(1).Address & "," & return_addr & ")"
+    End If
 
     ' --- Sheet-wide formatting ----------------------------------------------
     ' Left-align every cell. Applying to Cells (the whole sheet) is a single
@@ -254,11 +278,10 @@ Public Sub create_MEWC_level_table()
     table_sheet.Cells.HorizontalAlignment = xlLeft
 
     ' Set every column that carries data to a uniform 8.00-unit width. The
-    ' used range spans A..(input_range.Columns.Count) - both the header row
-    ' and the spilled B2 data end at that column.
+    ' header row and the spilled B2 data end at the same column.
     table_sheet.Range( _
         table_sheet.Columns(1), _
-        table_sheet.Columns(input_range.Columns.count)).ColumnWidth = 8
+        table_sheet.Columns(kept)).ColumnWidth = 8
 
     ' --- Land the user on the yellow cell -----------------------------------
     table_sheet.Activate
@@ -275,6 +298,18 @@ CleanFail:
            Err.Number & " - " & Err.Description
     Resume CleanExit
 End Sub
+
+' The level's Answer column: the first header with "answer" in it. A later one, such as
+' "Answer Range", is an input. 0 if there is none.
+Private Function answer_column(ByVal input_range As Range) As Long
+    Dim c As Long
+    For c = 2 To input_range.Columns.count
+        If InStr(1, input_range.Cells(1, c).Text, "answer", vbTextCompare) > 0 Then
+            answer_column = c
+            Exit Function
+        End If
+    Next c
+End Function
 
 ' The look of a header cell: fill, font, borders and wrapping
 Private Sub copy_look(ByVal from_cell As Range, ByVal to_cell As Range)
