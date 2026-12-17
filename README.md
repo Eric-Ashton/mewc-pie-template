@@ -79,7 +79,7 @@ It needs File > Options > Trust Center > Macro Settings > Trust access to the VB
 
 1. On main, with nothing uncommitted, build the template with `tools/build_template.ps1`. Publish that file as it is: Excel stores the folder of the last save in the workbook, so a copy saved elsewhere can give away your user name.
 2. Run `py tools/check_template.py`. It must say ok.
-3. `gh release create v0.2 "template/MEWC PiE Template.xlsm" --title "..." --notes "..."`
+3. `gh release create v0.3 "template/MEWC PiE Template.xlsm" --title "..." --notes "..."`
 
 Case files belong to their authors and are not in this repo.
 

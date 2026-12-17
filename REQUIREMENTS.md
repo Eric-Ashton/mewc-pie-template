@@ -19,7 +19,7 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | [Guess-and-check](docs/guess-and-check.md), from a cell on the Case sheet | Done: `vba/guess_and_check.bas` and `vba/gc_buttons.bas` |
 | Level data table, for solving a level with one Excel formula | Done: `vba/table_maker.bas` |
 | Sync module, which brings the template up to date with the repo | Done: `vba/sync_template_from_repo.bas` |
-| Publishing the template workbook as a GitHub release | Done: [v0.1](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.1), Dec 16, 2026. `tools/check_template.py` checks the file first (REL-1 to REL-3) |
+| Publishing the template workbook as a GitHub release | Done: [v0.2](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.2), Dec 17, 2026 ([v0.1](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.1) was Dec 16). `tools/check_template.py` checks the file first (REL-1 to REL-3) |
 
 ## Overview
 
