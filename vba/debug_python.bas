@@ -7,12 +7,12 @@ Attribute VB_Name = "debug_python"
 '   debug_code    The copy as text: the code in a try block that prints the traceback,
 '                 with a print after each assignment and before each return.
 '
-' The prints go inside the level functions (l1, l2, ...). A cell without one gets them
-' in all its functions. The line that plays all the games is commented out.
+' The prints go inside every function the cell defines, and nowhere else. The line that
+' plays all the games is commented out.
 ' The rules are in REQUIREMENTS.md, "Debug copies".
 '
-' The kit's xdebug gives the copy a print that stops after 500 lines, and puts every
-' variable back when the copy is done.
+' The kit's xdebug gives the copy a print that stops after 500 lines and goes quiet for a
+' helper that prints very often, and it puts every variable back when the copy is done.
 '
 ' An added print must never fail or change an answer. So a part of a line is only
 ' evaluated again when the line itself always evaluates it, and a call never is.
@@ -142,10 +142,8 @@ Private Function build_copy(ByVal code As String, ByVal home As String, ByVal sh
             indent = indent_of(tokens(t).first)
             If inside And tokens(t).kind <> IS_COMMENT And Len(indent) <= inside_width Then inside = False
             If Not inside And tokens(t).txt = "def" Then
-                If Not level_only Or is_level_name(tokens(t + 1).txt) Then
-                    inside = True
-                    inside_width = Len(indent)
-                End If
+                inside = True
+                inside_width = Len(indent)
             End If
             If inside And tokens(t).kind <> IS_COMMENT Then
                 write_statements t, line_end - 1, indent

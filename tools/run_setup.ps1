@@ -24,6 +24,10 @@ function Wait-Excel([scriptblock] $Action) {
         Start-Sleep -Milliseconds 500
     }
 }
+# Setup saves the template with its inputs filled in, so it runs on a copy
+New-Item -ItemType Directory -Force $Out | Out-Null
+$used = Join-Path ([IO.Path]::GetFullPath($Out)) 'template used.xlsm'
+Copy-Item -LiteralPath $Template $used -Force
 $excel = New-Object -ComObject Excel.Application
 try {
     [void](Wait-Excel { $excel.DisplayAlerts = $false; $excel.AutomationSecurity = 1; $excel.Version })
@@ -36,7 +40,7 @@ try {
         # A model file left from an earlier run would bring up the overwrite question
         if (Test-Path -LiteralPath "$folder\$model") { Remove-Item -LiteralPath "$folder\$model" }
 
-        $book = Wait-Excel { $excel.Workbooks.Open($Template) }
+        $book = Wait-Excel { $excel.Workbooks.Open($used) }
         $prep = Wait-Excel { $book.Worksheets.Item('Prep') }
         $prep.Range('C1').Value2 = $folder
         $prep.Range('C2').Value2 = [IO.Path]::GetFileName($case)

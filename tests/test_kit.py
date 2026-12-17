@@ -151,6 +151,15 @@ class Debug(unittest.TestCase):
         self.assertNotIn("new", self.space)
         self.assertNotIn("print", self.space)
 
+    def test_a_busy_helper_goes_quiet_and_the_level_still_prints(self):
+        helper = "def far(n):\n    print('in far', n)\n    return n\n"
+        shown = self.debug(helper + "ready = [far(n) for n in range(3000)]\ndef l4(n):\n    print('in l4')\n    far(n)\n    print('last')\n    return n\nprint(l4(7))")
+        lines = shown.strip().split("\n")
+        self.assertEqual(lines[99:], ["in far 99", "... far prints more than fits here", "in l4", "in far 7", "last", "7"])
+
+    def test_an_endless_helper_is_stopped(self):
+        self.assertIn("XStop", self.debug("def far():\n    while True:\n        print('x')\nfar()"))
+
     def test_endless_prints_stop_also_inside_xrun(self):
         shown = self.debug("@xrun\ndef l1(a):\n    while True:\n        print(a)\nprint(l1(7))")
         self.assertEqual(shown.count("7\n"), 500)
