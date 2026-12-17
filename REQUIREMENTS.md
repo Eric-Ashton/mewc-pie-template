@@ -14,7 +14,8 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | [DebugPython](#debug-copies), on Ctrl+Shift+Q | Done: `vba/debug_python.bas` and `kit/10_debug.py`. |
 | [Guess-and-check](docs/guess-and-check.md), from a cell on the Case sheet | Done: `vba/guess_and_check.bas` and `vba/gc_buttons.bas` |
 | Level data table, for solving a level with one Excel formula | Done: `vba/table_maker.bas` |
-| Sync module, and publishing the template workbook | Next |
+| Sync module, which brings the template up to date with the repo | Done: `vba/sync_template_from_repo.bas` |
+| Publishing the template workbook | Next |
 
 ## Overview
 
@@ -223,6 +224,7 @@ These are listed so the template is complete. They are built separately from the
 | MAC-3 | Guess-and-check keeps its two entry points, `create_gc_sheet` and `create_gc_sheet_alt`, and its feedback buttons. It is started from the Case sheet with one cell selected anywhere in a level, and it builds its sheet for that level. It does not need a level tab. A level whose example answer is not a single number gets a message and no sheet. The rules are in [docs/guess-and-check.md](docs/guess-and-check.md) | Must |
 | MAC-4 | The level data table works as in the current template: `create_MEWC_level_table` builds its what-if sheet from a level's input range selected on the Case sheet. Select the table from its header row to its last game, with the game numbers in the first column. The sheet leaves out the Answer column and the check column beside it: with them it would depend on the level's Python cell, and every game but the first would show #CALC! after a recalculation. The formula must be an Excel formula, not Python (see [What Excel does](#what-excel-does)). It does not change the clipboard | Must |
 | MAC-5 | DebugPython, guess-and-check and the level data table do not call a LAMBDA | Must |
+| MAC-6 | The repo's text files are the source of truth for the template's VBA and kit. `sync_all` imports every module whose text differs and rewrites the kit on Prep if a cell differs. It asks before it removes a module the repo does not have, notes when the repo folder is not on main, says what changed, and saves nothing. It finds the repo by itself when the template is in `<repo>\template`. Elsewhere it asks once, and the folder is remembered on the computer, not in the workbook | Must |
 
 ### VBA modules
 
@@ -236,7 +238,7 @@ What happens to each module of the EFL template.
 | `guess_and_check` | Kept, and revised to start from the level selected on the Case sheet (MAC-3) |
 | `maze_solver_color` | Kept as backup |
 | `setup_workbook_subs` | Edited for the PiE structure: no level tabs, AG and Hints kept, and everything in this document |
-| `sync_template_from_repo` | Edited for the new repo workflow, when that workflow is set |
+| `sync_template_from_repo` | Rewritten. There are no lambdas to load, so it syncs the VBA and the Python kit, and changes only what differs (MAC-6) |
 | `table_maker` | Kept, for the level data table (MAC-4) and `create_data_table`. It leaves out the answer columns and no longer empties the clipboard |
 | `utility_functions` | Kept, mostly as backup |
 | `utility_subs` | Kept, mostly as backup |
@@ -395,6 +397,7 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-15 | Debug copies of all 2,150 Python cells in 124 solved practice workbooks | Every copy that fits is valid Python, no added print fails, and no answer changes | **Passed** outside Excel, with a stand-in for `xl()`. 1,522 solve cells give the same answer after their debug copy has run, and also with the prints in place. Another 11 cannot run outside Excel, with or without a copy. 16 copies reach the limit of 500 prints. The example in Plans for PiE Template comes out the same, except for the marker line, the three lines for `xdebug`, and two spaces at the ends of lines. **Passed in Excel** on 14 solved cases: with a debug copy above every level, all 96 levels are right, and the prints are the same as outside Excel, except for the order of a set, the place of a line break, and how NumPy numbers are written. Pressed twice on each level of two cases in automatic mode, the answers stay the same |
 | T-16 | Guess-and-check on the practice cases, with every row of every level selected in turn, and simulated rounds against the answer keys | The right level, games, points, examples and hints are read. The guesses are those of the EFL version, unless a rule was changed on purpose | **Passed** in hidden Excel. All 525 levels are read right from each of their 21,501 rows: 365 with number answers get a sheet, the other 160 the message. The 221 levels with a number key were played for 12 rounds. The guesses are the same as in the EFL version on 213 levels with the score of the level, and on 212 with a tick per game. The others differ on purpose: the EFL version missed hints with a thousands separator or a missing space, guessed nothing when the bounds of a hint were reversed, lost the last digit of some decimals, and stopped with an error above 2 billion. A sheet takes 0.1 to 0.6 seconds. The buttons were not clicked by hand |
 | T-17 | The level data table on every level of the practice cases, with a formula over the inputs as the what-if formula | Every game gets the result for its own inputs, and the calculation mode and the clipboard are unchanged | **Passed** in hidden Excel on 524 of the 525 levels, with the Python cells taken out. The other has no columns besides the game number, and gets the message. With Python working, on two levels of 24 Hours of Le MEWC, the table and the answers linked back to the Case sheet stay right after a full recalculation |
+| T-18 | Sync with copies of the repo: the same files, changed, new and deleted modules and kit files, and a folder that is no repo | Afterwards every module and kit cell has the text of the repo. A second sync changes nothing. Calculation stays automatic | **Passed** in hidden Excel, also for modules used just before, and in 10 of 10 tries while Python was still calculating. The kit runs afterwards and the Setup button keeps its macro. Not tested by hand: the folder picker and the two message boxes |
 
 `tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
 

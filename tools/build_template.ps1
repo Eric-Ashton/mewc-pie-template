@@ -35,16 +35,8 @@ try {
     foreach ($component in @($book.VBProject.VBComponents)) {
         if ($component.Type -eq 1) { $book.VBProject.VBComponents.Remove($component) }
     }
-    $modules = Join-Path $env:TEMP ('pie_vba_' + [guid]::NewGuid())
-    New-Item -ItemType Directory $modules | Out-Null
-    foreach ($file in Get-ChildItem (Join-Path $repo 'vba') -Filter *.bas) {
-        # The VBA editor needs CRLF line ends, whatever Git checked out
-        $text = [IO.File]::ReadAllText($file.FullName) -replace "`r?`n", "`r`n"
-        $copy = Join-Path $modules $file.Name
-        [IO.File]::WriteAllText($copy, $text, [Text.Encoding]::GetEncoding(1252))
-        [void]$book.VBProject.VBComponents.Import($copy)
-    }
-    Remove-Item -Recurse -Force $modules
+    # Only the sync module goes in here. It brings in the others and the kit below.
+    [void]$book.VBProject.VBComponents.Import((Join-Path $repo 'vba\sync_template_from_repo.bas'))
 
     $book.SaveAs($Out, 52)
     $book.Close($false)
@@ -52,7 +44,8 @@ try {
     $book = $excel.Workbooks.Open($Out)
     $excel.Calculation = -4135
     $prep = $book.Worksheets.Item('Prep')
-    [void]$excel.Run("'$($book.Name)'!load_kit", (Join-Path $repo 'kit'), $prep)
+    $report = $excel.Run("'$($book.Name)'!sync_template", $repo, $true)
+    if (-not $report -or $report -like 'The sync stopped*') { throw "$report" }
     foreach ($shape in $prep.Shapes) {
         if ($shape.Type -eq 8) { $shape.OnAction = 'setup_workbook' }      # a form control
     }
@@ -61,6 +54,7 @@ try {
     $excel.Calculation = -4105                          # it opens in automatic
     $book.Save()
     $book.Close($false)
+    $report -split "`n" | Where-Object { $_ -match '^(VBA|Kit):' }
     "Built $Out"
 }
 finally {
