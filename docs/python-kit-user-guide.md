@@ -1,0 +1,391 @@
+# Python kit user guide
+
+The kit is the pre-made Python that the template loads before you solve. It lives in the cells of the Prep sheet from A36 down, one cell per file in [`kit/`](../kit), and each of those cells shows the names it gives you. Every name starts with `x` (functions) or `X` (classes and constants), so nothing collides with your own names.
+
+This guide follows the kit: when a function is added or changed, the guide changes in the same commit. A test fails if a kit name is missing here, and it runs every example below that has a `# →` result.
+
+- [Tables: copy-on-write](#tables-copy-on-write)
+- [Rounding](#rounding)
+- [Directions and arrows](#directions-and-arrows)
+- [Cell addresses and ranges](#cell-addresses-and-ranges)
+- [Maps](#maps)
+- [Routes and regions on a map](#routes-and-regions-on-a-map)
+- [Routes between anything](#routes-between-anything)
+- [Text and lookups](#text-and-lookups)
+- [Lists, routes as text, small maps, tours](#lists-routes-as-text-small-maps-tours)
+- [Games that fail: @xrun](#games-that-fail-xrun)
+- [Debug copies](#debug-copies)
+- [Number words: eng_card](#number-words-eng_card)
+
+## Tables: copy-on-write
+
+The first kit cell turns on `pd.options.mode.copy_on_write`. A piece of a table is then its own table: writing to the piece never changes the table it came from. pandas 3 always works this way.
+
+```python
+table = pd.DataFrame({"name": ["Ann", "Bo", "Cy"], "score": [4, 5, 6]})
+piece = table[table.score > 4]
+piece["score"] = 0
+table.score.tolist()                         # → [4, 5, 6]
+table.loc[table.score > 4, "score"] = 0      # the way to change the table itself
+table.score.tolist()                         # → [4, 0, 0]
+```
+
+Three things to know:
+
+- `df["col"][mask] = value` and `df["col"].fillna(0, inplace=True)` do nothing. Write `df.loc[mask, "col"] = value` and `df["col"] = df["col"].fillna(0)`.
+- `grid = xl("C3:F5").values` cannot be written to when the table is all text or all numbers: `grid[0, 0] = "#"` stops with "assignment destination is read-only". Take `xl("C3:F5").values.copy()`, or use an [`XMap`](#maps), which makes its own copy.
+- `other = table` is still the same table under two names, and a function that adds a column to the table it is given still changes that table.
+
+## Rounding
+
+`xround(x, n=0, mode="n")` rounds the way Excel does. Python's own `round(2.5)` gives 2; `xround` gives 3, and it removes float noise first. Setup wraps every answer in it. Anything that is not a number passes through unchanged.
+
+```python
+xround(2.5)                 # → 3.0
+xround(-2.5)                # → -3.0
+xround(1.005, 2)            # → 1.01
+xround(100 * 1.16)          # → 116.0
+xround(7.21, 1, "c")        # → 7.3
+xround(7.29, 1, "f")        # → 7.2
+xround("n/a")               # → 'n/a'
+```
+
+`mode` is `"n"` for nearest, `"f"` for floor and `"c"` for ceiling.
+
+## Directions and arrows
+
+A direction is a step `(rows, cols)`: up is `(-1, 0)`, right is `(0, 1)`.
+
+| Name | What it is |
+|---|---|
+| `X4` | The four steps up, right, down, left |
+| `X8` | The eight steps, clockwise from up |
+| `XARROWS` | The eight standard arrows `↑↗→↘↓↙←↖`, in the same order |
+| `XALT` | About 300 other arrows, triangles and pointing hands, grouped by the standard arrow they mean |
+| `XWORDS` | The codes and words `xdir` knows: U, UP, N, NORTH, UR, NE, R, RIGHT, E, EAST, DR, SE and so on |
+| `XSEEN` | The kit's own memory of directions it has worked out. Leave it alone |
+
+`xdir(way, turn=0)` turns any of these into a step. `turn` is in eighths of a turn clockwise: 2 is a right turn, 4 is back, -2 is a left turn.
+
+```python
+xdir("→")                   # → (0, 1)
+xdir("⮕")                   # → (0, 1)
+xdir("NE")                  # → (-1, 1)
+xdir("left")                # → (0, -1)
+xdir("↑", 2)                # → (0, 1)
+xdir((3, 0))                # → (3, 0)
+```
+
+`xarrow(way, turn=0)` gives the standard arrow. It takes the same things, and also the difference between two cells.
+
+```python
+xarrow("S")                 # → '↓'
+xarrow("👉")                # → '→'
+xarrow("↑", -2)             # → '←'
+xarrow((5, -5))             # → '↙'
+```
+
+Arrows with no single direction, such as `↔`, `↕`, `↻` and `↺`, are not directions: `xdir` raises a `KeyError` for them.
+
+## Cell addresses and ranges
+
+`xcol` changes column letters to a number and back.
+
+```python
+xcol("AA")                  # → 27
+xcol(27)                    # → 'AA'
+```
+
+`XAd` is a cell address. It is the tuple `(row, col)` and the text `"C3"` at once, so it works as a dictionary key, sorts, and compares with either form.
+
+```python
+spot = XAd("C3")
+spot                        # → C3
+tuple(spot)                 # → (3, 3)
+spot.row, spot.col          # → (3, 3)
+spot == "C3", spot == (3, 3)    # → (True, True)
+XAd(3, 3)                   # → C3
+spot + "→"                  # → D3
+spot.go("↓", 4)             # → C7
+XAd("F5") - spot            # → (2, 3)
+spot.near()                 # → [B2, C2, D2, B3, D3, B4, C4, D4]
+spot.near(diag=0)           # → [C2, B3, D3, C4]
+spot.walk("→→↓")            # → [C3, D3, E3, E4]
+```
+
+`near(size=1, diag=1)` lists the addresses around a cell: `diag=1` is a square, `diag=0` a diamond, `size` how far out. Addresses off the top or left of the sheet are left out.
+
+`xdist(first, second, diag=1)` is the distance between two addresses or two points: `diag=1` counts a diagonal step as one (chessboard), `0` counts rows plus columns (taxicab), `-1` is the straight line.
+
+```python
+xdist("C3", "F5")           # → 3
+xdist("C3", "F5", 0)        # → 5
+xround(xdist("C3", "F5", -1), 3)    # → 3.606
+```
+
+`XRng` is a range: the tuple `(top, left, bottom, right)` and the text `"B4:C5"`.
+
+```python
+box = XRng("B4:C5")
+box                         # → B4:C5
+tuple(box)                  # → (4, 2, 5, 3)
+box.shape                   # → (2, 2)
+"C4" in box                 # → True
+box.go("→", 2)              # → D4:E5
+box.grow(down=1, right=1)   # → B4:D6
+box.cells()                 # → [B4, C4, B5, C5]
+XRng("C5", "B4")            # → B4:C5
+```
+
+## Maps
+
+`XMap` is a block of cells that you address the way the sheet does. Give it the values and the address of its top-left cell:
+
+```python excel
+maze = XMap(xl("Maze!C3:F5"), "C3")
+```
+
+Setup writes lines like this one for every map it finds. The examples below use the same map typed in:
+
+```python
+maze = XMap([["S", ".", "#", "."],
+             [".", ".", "#", "."],
+             [".", ".", ".", "E"]], "C3")
+maze["C3"]                  # → 'S'
+maze["F5"]                  # → 'E'
+maze["Z9"] is None          # → True
+"D4" in maze                # → True
+maze.rng                    # → C3:F5
+maze.shape                  # → (3, 4)
+maze.find("#")              # → [E3, E4]
+maze.find(lambda value: value in "SE")      # → [C3, F5]
+maze.cells()[:3]            # → [(C3, 'S'), (D3, '.'), (E3, '#')]
+```
+
+A cell off the map reads as `None`, so you rarely have to test for the edge. Writing works the same way, and a range gives a smaller map that keeps its addresses:
+
+```python
+board = maze.copy()
+board["D3"] = "x"
+board["D3"], maze["D3"]     # → ('x', '.')
+part = maze["D3:E4"]
+part.rng                    # → D3:E4
+part.a.tolist()             # → [['.', '#'], ['.', '#']]
+board["C5:D5"] = "~"
+board.a[2].tolist()         # → ['~', '~', '.', 'E']
+```
+
+| Name | What it gives |
+|---|---|
+| `.a` | The values as a numpy array, blanks as `None`. Everything numpy can do with it also works on the map itself: `maze.shape`, `maze.T`, `maze.tolist()` |
+| `.df` | The values as a table with the sheet's column letters and row numbers. `XMap(table)` reads such a table back with its addresses |
+| `.rng` | The map's range, as an `XRng` |
+| `.num(fill=0)` | The values as numbers, with `fill` where a cell holds no number |
+| `.copy()` | A separate map |
+| `.cells()` | `(address, value)` for every cell that is not blank, row by row |
+| `.find(what)` | The addresses whose value equals `what`, or passes the test `what(value)` |
+| `.box(range)` | The part of a range that lies on the map. `maze["D3:E4"]` uses it |
+
+Moving around:
+
+```python
+maze.near("C3")             # → [D3, C4, D4]
+maze.near("C3", diag=0)     # → [D3, C4]
+maze.go("C3", "→")          # → D3
+maze.go("C3", "↑") is None  # → True
+maze.go("C3", "↑", wrap=True)       # → C5
+maze.ray("C5", "→")         # → [D5, E5, F5]
+maze.ray("C3", "→", stop="#")       # → [D3]
+maze.ray("C3", "→", stop="#", last=True)    # → [D3, E3]
+```
+
+- `.near(spot, size=1, diag=1)` is `XAd.near` without the cells off the map.
+- `.go(spot, way, steps=1, wrap=False)` gives the address `steps` away, or `None` off the map. `wrap=True` comes back in on the other side.
+- `.ray(spot, way, stop=None, last=False)` lists the cells from the next one out to the edge. It stops before the first value that is in `stop` or passes `stop(value)`; `last=True` keeps that cell.
+
+Turning, mirroring and sliding give new maps with the same top-left address:
+
+```python
+small = XMap([[1, 2], [3, 4]])
+small.rot().a.tolist()              # → [[3, 1], [4, 2]]
+small.rot(-1).a.tolist()            # → [[2, 4], [1, 3]]
+small.flip("|").a.tolist()          # → [[2, 1], [4, 3]]
+small.flip("-").a.tolist()          # → [[3, 4], [1, 2]]
+small.flip("\\").a.tolist()         # → [[1, 3], [2, 4]]
+small.shift("→").a.tolist()         # → [[None, 1], [None, 3]]
+small.shift("→", wrap=True).a.tolist()      # → [[2, 1], [4, 3]]
+small.shift("↓", fill=0).a.tolist()         # → [[0, 0], [1, 2]]
+float(small.num().sum())            # → 10.0
+```
+
+- `.rot(turns=1)` makes quarter turns clockwise; a negative number turns the other way.
+- `.flip(mirror)` mirrors in a line drawn as `|`, `-`, `\` or `/`. `↔` and `↕` work too.
+- `.shift(way, steps=1, fill=None, wrap=False)` slides every value. Values pushed off the edge are lost unless `wrap=True`.
+
+`xhit(rule, value)` is the test the map functions use for `block`, `only`, `stop` and `what`: `rule` is a text of single characters, a list or set of values, or a function.
+
+```python
+xhit("#~", "#"), xhit(["Water", "Rock"], "Water"), xhit(lambda value: value > 3, 5)     # → (True, True, True)
+```
+
+## Routes and regions on a map
+
+`.costs(start, ...)` gives the least cost from `start` to every cell that can be reached. The result works like a dictionary that takes addresses as text or tuples.
+
+```python
+far = maze.costs("C3", block="#")
+far["F5"]                   # → 5
+far.route("F5")             # → [C3, D3, D4, D5, E5, F5]
+"E3" in far                 # → False
+far.get("E3", -1)           # → -1
+len(far)                    # → 10
+far.nearest(["F3", "F5"])   # → F5
+maze.costs("C3", block="#", diag=1)["F5"]       # → 3
+maze.costs("C3", only="S.E", avoid=["D4"]).route("F5")      # → [C3, C4, C5, D5, E5, F5]
+```
+
+| Argument | What it does |
+|---|---|
+| `start` | One address, or a list of them |
+| `goal` | An address you may enter whatever it holds |
+| `block` | Values you cannot enter |
+| `only` | The only values you can enter |
+| `avoid` | Addresses you cannot enter |
+| `diag` | `0` for 4 directions, `1` for 8, `-1` for 8 with a diagonal step costing 1.414 |
+| `ways` | Your own directions: a text of arrows, a list of codes, or `XKNIGHT` or `XHEX` |
+| `cost` | `None` for 1 a step, `"in"` for the number in the cell entered, or your own `cost(a, b, way)`, which gives a number, or `None` for no entry |
+
+```python
+hills = XMap([[1, 9, 1],
+              [1, 9, 1],
+              [1, 1, 1]])
+hills.costs("A1", cost="in")["C1"]      # → 6
+hills.costs("A1", cost=lambda a, b, way: abs(hills[b] - hills[a]) + 1)["C1"]    # → 6
+hills.costs("A1", ways=XKNIGHT)["C2"]   # → 1
+hills.costs("A1", ways="→↓")["C3"]      # → 4
+```
+
+The result is an `XCosts`: `far[state]`, `far.get(state, default)`, `state in far`, `far.route(goal)` for the states on the way, and `far.nearest(goals)` for the cheapest of several goals (or `None`). `far.key(text)` is how it reads an address, and `far.prev` holds the step before each state.
+
+The other three:
+
+```python
+maze.fill("D3")             # → [D3, C4, D4, C5, D5, E5]
+maze.walk("C3", "→→↓↓", block="#")      # → [C3, D3, D4, D5]
+maze.walk("C3", "→→↓↓", block="#", stop=True)   # → [C3, D3]
+maze.groups("#")            # → [[E3, E4]]
+[len(group) for group in maze.groups()]     # → [6, 2, 2, 1, 1]
+```
+
+- `.fill(spot, diag=0)` lists every address joined to `spot` through cells with the same value.
+- `.walk(spot, moves, block=None, only=None, wrap=False, stop=False)` lists the addresses visited, starting with `spot`. A move off the map or into a blocked cell is skipped; `stop=True` ends the walk there.
+- `.groups(what=None, diag=0, same=True)` lists the connected regions, biggest first. `what` picks the cells that count (every cell that is not blank if left out). `same=False` joins neighbours whatever they hold.
+
+## Routes between anything
+
+`xpath(start, step)` is the search under `.costs`, for when a state is more than a cell: a cell and a key, a cell and a direction, a tuple of anything. Here a state is a floor and whether you hold the key, which takes 3 minutes to pick up on floor 2. `step(state)` gives `(next state, cost)` pairs.
+
+```python
+def step(state):
+    floor, has_key = state
+    if floor < 5:
+        yield (floor + 1, has_key), 1
+    if floor == 2 and not has_key:
+        yield (floor, True), 3
+far = xpath((0, False), step)
+far[(5, False)]             # → 5
+far[(5, True)]              # → 8
+far.route((5, True))        # → [(0, False), (1, False), (2, False), (2, True), (3, True), (4, True), (5, True)]
+```
+
+`start` may be a list of states. A cost of `None` means no move, and costs cannot be negative.
+
+## Text and lookups
+
+```python
+xchars("a👍🏽b")             # → ['a', '👍🏽', 'b']
+xnums("3 apples, -2.5 kg and 10-12")    # → [3, -2.5, 10, 12]
+xroman(2026)                # → 'MMXXVI'
+xroman("MMXXVI")            # → 2026
+```
+
+- `xchars(text)` splits a text into the symbols a person sees. An emoji stays whole with its skin tone, joiners, flags and accents, where `list(text)` would cut it up.
+- `xnums(text)` finds every number. A minus sign counts only when no letter or digit comes straight before it.
+- `xroman(value)` turns a number into Roman numerals and numerals into a number.
+
+`xapprox(value, keys, gives=None, mode=-1)` is an approximate match, like XLOOKUP and XMATCH. `mode=-1` is exact or the next smaller, `1` exact or the next larger, `0` exact only. The keys need no sorting, and no match gives `None`.
+
+```python
+xapprox(72, [0, 50, 70, 90], ["F", "C", "B", "A"])      # → 'B'
+xapprox(72, [0, 50, 70, 90])                            # → 2
+xapprox(72, {0: "F", 50: "C", 70: "B", 90: "A"}, mode=1)    # → 'A'
+xapprox(-5, [0, 50]) is None                            # → True
+```
+
+With `keys` alone, a list gives the position (counted from 0), and a dictionary or Series gives its value.
+
+## Lists, routes as text, small maps, tours
+
+```python
+xblank(None), xblank(""), xblank(float("nan")), xblank(0)      # → (True, True, True, False)
+xflat([1, [2, None]], "a", maze["C3:D3"])                       # → [1, 2, 'a', 'S', '.']
+xmoves("U2 R3")             # → [(-1, 0), (-1, 0), (0, 1), (0, 1), (0, 1)]
+xmoves("3 ↑ 2 →") == xmoves("↑↑↑→→") == xmoves(["N3", "E", "E"])     # → True
+xgrid("1,2;3,4").a.tolist()         # → [[1, 2], [3, 4]]
+xgrid("a,b,c,d").a.tolist()         # → [['a', 'b'], ['c', 'd']]
+```
+
+- `xblank(value)` is true for `None`, an empty text and NaN.
+- `xflat(*things)` takes any mix of tables, ranges, maps, lists and single values and gives one flat list without the blanks.
+- `xmoves(route)` reads a route in any spelling as a list of single steps. `XAd.walk` and `XMap.walk` use it.
+- `xgrid(text, rows=";", cols=",")` makes a map from one text. With no row mark, the cells fill a square. Numbers become numbers.
+- `XKNIGHT` and `XHEX` are sets of steps for `.costs(ways=...)`: the eight knight moves, and the six neighbours on a hex grid drawn with every other cell.
+
+`xtour(stops, far, start=None, end=None)` finds the shortest way to visit every stop, by trying every order. Keep it to about 9 stops. `far(a, b)` gives a distance, or `far[a][b]` does.
+
+```python
+stops = [XAd("B2"), XAd("F2"), XAd("B6")]
+xtour(stops, lambda a, b: xdist(a, b, 0), start=XAd("A1"))     # → (14, [A1, B2, F2, B6])
+```
+
+## Games that fail: @xrun
+
+Setup puts `@xrun` above every level function. A game that fails or runs too long then answers `"ERR"`, and the other games still get their answers, which is what partial credit needs.
+
+```python
+@xrun
+def l1(laps):
+    return 100 // laps
+[l1(laps) for laps in [4, 0, 5]]    # → [25, 'ERR', 20]
+```
+
+The first failure prints the lines that led to it, and later ones print one line each. Excel stops a Python cell after 30 seconds, so one game may use a quarter of what is left of the cell's `XBUDGET` seconds (25 to begin with). Set `XBUDGET = 60` at the top of a cell to give it more, at the risk that Excel stops the cell. Inside another `@xrun` function, an error passes up to the outer one. `XBEGAN` and `XDEPTH` are the kit's own notes for this, and `XStop` is how a debug copy ends a cell.
+
+## Debug copies
+
+Ctrl+Shift+Q writes a debug copy of the Python cell you are on. The copy prints every step of every function in the cell and any error. It starts with `print = xdebug(globals())` and ends with `print.restore()`, both written for you. Until that last line, the copy works on copies of your variables, so it cannot change the answers of the cells below it.
+
+`XPRINTS` is how many prints a debug copy shows before it stops (500). A helper function goes quiet after a fifth of that, until the level function prints again. Set `XPRINTS = 2000` in the debug copy to see more.
+
+## Number words: eng_card
+
+This one is not in the kit. The macro `create_eng_card_sheet` (Alt+F8) adds a sheet named `eng_card` straight after Prep:
+
+| Cell | What it holds |
+|---|---|
+| A1 | `=SEQUENCE(500)` |
+| B1 | `=TEXTBEFORE(LOWER(TRANSLATE(BAHTTEXT(A1#),"th","en"))," baht")` |
+| C1 | Python: the Series `eng_card` |
+
+```python excel
+eng_card[21]                                    # 'twenty-one'
+words = pd.Series(eng_card.index, eng_card.values)
+words["forty-two"]                              # 42
+eng_card.str.len().idxmax()                     # the number with the longest name
+```
+
+Good to know:
+
+- `TRANSLATE` is an online Excel function. It sends the Thai words to Microsoft's translation service, which is a machine translation model, and the cells show `#BUSY!` for about half a minute. It is the only thing in the template that goes online, and it happens only when you run this macro. Check that your competition's rules allow it.
+- The service decides the spelling. Tens and units are joined with a hyphen. A few numbers come back with "and" ("one hundred and one") and most without ("one hundred four"). When you compare with a case's text, `text.replace(" and ", " ")` on both sides removes the difference.
+- The sheet sits before the Case sheet because Python cells run sheet by sheet in tab order. Leave it there, or the level cells run before `eng_card` exists.

@@ -348,7 +348,7 @@ End Function
 '------------------------------------------------------------------------------
 ' The line that plays all the games
 '------------------------------------------------------------------------------
-' True for a line such as picks5 = [l5(x) for x in games5], and for a later line that
+' True for a line such as ans5 = [l5(x) for x in games5], and for a later line that
 ' uses its result. Names it makes are added to dropped. Not for a line that prepares
 ' something for the level, such as goods["Cost"] = [cost(x) for x in goods["Name"]].
 Private Function plays_all_games(ByVal t1 As Long, ByVal t2 As Long, ByVal level_only As Boolean, _
