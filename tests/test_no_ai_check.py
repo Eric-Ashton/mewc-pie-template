@@ -10,8 +10,16 @@ import no_ai_check as check  # noqa: E402
 class NoAiCheck(unittest.TestCase):
     def test_vba_that_must_not_pass(self):
         for line in ('Set x = CreateObject("MSXML2.XMLHTTP")', "Set x = CreateObject(kind)", 'Private Declare PtrSafe Function a Lib "k" ()',
-                     'Shell "cmd"', "ws.QueryTables.Add", 'r.Formula2 = "=COPILOT(""x"")"', "Dim x As New WinHttpRequest"):
+                     'Shell "cmd"', "ws.QueryTables.Add", 'r.Formula2 = "=COPILOT(""x"")"', "Dim x As New WinHttpRequest",
+                     'r.Formula2 = "=TRANSLATE(A1,""th"",""en"")"', 'r.Formula2 = "=LOWER(TRANSLATE(BAHTTEXT(A1#),""th"",""en""))"'):
             self.assertTrue(list(check.vba_problems("t", line)), line)
+
+    def test_translate_only_for_the_number_words(self):
+        line = 'sheet.Range("B1").Formula2 = "=TEXTBEFORE(LOWER(TRANSLATE(BAHTTEXT(A1#),""th"",""en"")),"" baht"")"'
+        self.assertFalse(list(check.vba_problems("number_words.bas", line)))
+        self.assertTrue(list(check.vba_problems("level_cells.bas", line)))
+        self.assertTrue(list(check.vba_problems("number_words.bas", 'r.Formula2 = "=TRANSLATE(A1,""en"",""fr"")"')))
+        self.assertTrue(list(check.vba_problems("number_words.bas", 'r.Formula2 = "=COPILOT(""x"")"')))
 
     def test_vba_that_may_pass(self):
         for line in ('Set x = CreateObject("Scripting.Dictionary")', "x = 1 ' Shell this", "Dim c As New Collection", "x = shell_count + 1"):

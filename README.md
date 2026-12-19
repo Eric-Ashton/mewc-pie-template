@@ -2,9 +2,11 @@
 
 **Note: This template does not use AI - while AI helps prepare the template ahead of time, during the competition itself there are no AI API calls nor any other use of AI models.**
 
+One macro is the exception, and only if you run it: `create_eng_card_sheet` gets its English number words from Excel's `TRANSLATE` function, which asks Microsoft's translation service. Setup and everything else stay offline.
+
 Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) cases with Python in Excel. It is the successor to my formula library, [mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas).
 
-The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows.
+The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows. The [kit user guide](docs/python-kit-user-guide.md) explains the pre-made Python.
 
 ## Using the template
 
@@ -15,7 +17,7 @@ It needs Excel for Windows with Microsoft 365 and Python in Excel.
 3. Open it. On the Prep sheet, fill in the case's folder (C1), the case's file name (C2) and a name for your solution, ending in .xlsm (C3).
 4. Click Setup. It saves the template, so the three inputs are still there if you want to run it again. After a few seconds your solution file is ready: each level has a Python cell to finish, and its tables and maps are loaded.
 
-Setup itself runs on your computer and goes to no web address. Python in Excel runs the finished Python cells in Microsoft's cloud, as it does for any workbook, and no AI model is involved there either. `tools/no_ai_check.py` checks the code for this after every change.
+Setup itself runs on your computer and goes to no web address. Python in Excel runs the finished Python cells in Microsoft's cloud, as it does for any workbook, and no AI model is involved there either. `tools/no_ai_check.py` checks the code for this after every change. The number-words macro above is the only thing it lets through.
 
 ## What is in the repo
 
@@ -31,6 +33,7 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step and any error |
 | `vba/guess_and_check.bas`, `vba/gc_buttons.bas` | Guess-and-check: the next column of guesses from the score of the last one ([how it works](docs/guess-and-check.md)) |
 | `vba/table_maker.bas` | The level data table: a sheet that runs one Excel formula over every game of a level, with What-If Analysis |
+| `vba/number_words.bas` | `create_eng_card_sheet`: a sheet of English number words, 1 to 500, as the Series `eng_card` |
 | `vba/sync_template_from_repo.bas` | Brings the VBA and the kit in the template up to date with this repo |
 | `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from: the published template will do |
 | `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA and kit with the repo |
@@ -39,16 +42,20 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `tools/made_up_case.py` | Writes made-up cases with many table layouts, and checks that Setup finds them all |
 | `tools/kit_check.py` | Checks that every kit file compiles and fits in a cell |
 | `tools/vba_check.py` | Finds reserved and undeclared names in the VBA without opening Excel |
-| `tools/no_ai_check.py` | Checks that the VBA and the kit have no way to reach an AI model, the web or another program |
+| `tools/no_ai_check.py` | Checks that the VBA and the kit have no way to reach an AI model, the web or another program, apart from the one formula of the number-words macro |
+| `tools/guide_check.py` | Runs every example in the kit user guide and checks that no kit name is missing from it |
 | `tools/replay_solves.py` | Runs solved workbooks with the old and new kit and compares the answers |
-| `tests/` | Tests for the kit |
+| `tests/` | Tests for the kit, the guide and the no-AI check |
+| `docs/python-kit-user-guide.md` | How to use the kit: every function and class, with examples |
 | `REQUIREMENTS.md` | What the template should do, what is decided and what is open |
 
 ## The kit
 
+The [kit user guide](docs/python-kit-user-guide.md) explains each of these with examples.
+
 | File | What it gives you |
 |---|---|
-| `01_round` | `xround`: rounds the way Excel does |
+| `01_round` | `xround`: rounds the way Excel does. It also turns on pandas copy-on-write |
 | `02_direction` | `xdir`, `xarrow`: arrows, compass points and words as steps |
 | `03_address` | `XAd`, `XRng`, `xcol`, `xdist`: cell addresses you can do arithmetic on |
 | `04_path` | `xpath`: least-cost routes between any kind of states |
@@ -60,10 +67,11 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 
 ## Changing the kit
 
-Edit the file in `kit/`, then run:
+Edit the file in `kit/` and its part of the [kit user guide](docs/python-kit-user-guide.md), then run:
 
 ```
 py tools/kit_check.py
+py tools/guide_check.py
 py -m unittest discover tests
 ```
 

@@ -6,7 +6,14 @@ X8 = [(-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1)]
 X4 = X8[::2]
 XWORDS = {"U": 0, "UP": 0, "N": 0, "NORTH": 0, "UR": 1, "NE": 1, "R": 2, "RIGHT": 2, "E": 2, "EAST": 2, "DR": 3, "SE": 3,
           "D": 4, "DOWN": 4, "S": 4, "SOUTH": 4, "DL": 5, "SW": 5, "L": 6, "LEFT": 6, "W": 6, "WEST": 6, "UL": 7, "NW": 7}
-XALT = ["⬆⇧▲🔼⇑↟^👆☝🖢△▴", "⬈➚", "➡⇨▶⏩⇒↠>👉🖝▷▸►⮕", "⬊➘", "⬇⇩▼🔽⇓↡v👇🖣▽▾", "⬋", "⬅⇦◀⏪⇐↞<👈🖜◁◂◄", "⬉"]
+XALT = ["⬆⇧▲🔼⇑↟^👆☝🖢△▴⏶⭡⭫⭱⭻⮅⮉⮙˰˄⏫⌃⌤⍐⤊⟰⤒⤉▵￪↥↾↿⇈⇞⇡⇪⇫⇬⇭⇮⇯ꜛ🔺🖞🖠",
+        "⬈➚⭧⭷⬀⇗➶➹",
+        "➡⇨▶⏩⇒↠>👉🖝▷▸►⮕⭢⭬⭲⭼⮆⮊⮚˲˃⏭⏯⫸⍈⤠⟹⤘⤗⤖⤅⤀⥅⤔⟶⟼⟿⤑⥴⥱⥵⥲⟾▹￫↝↣↦⇀⇁⇉⇛⇝⇢⇥➔➙➛➜➝➞➟➠↛➢➣➤➥➨➩➪⇰➫➬⇏➭➮➯➱➲➳➵➸⇴➺➻➼➽➾☞⇶☛⇸⇻⇾⧐⭃⭄⭆⭇⭈⭌🖙🖛",
+        "⬊➘⭨⭸⬂⇘➴➷⇲",
+        "⬇⇩▼🔽⇓↡v👇🖣▽▾⏷⭣⭭⭳⭽⮇⮋⮛˯˅⏬⌄⍗⤋⟱⤈⤓▿￬↧⇂⇃⇊⇟⇣☟⧨⧩ꜜ🔻🖗🖟🖡",
+        "⬋⭩⭹⬃⇙",
+        "⬅⇦◀⏪⇐↞<👈🖜◁◂◄⭠⭪⭰⭺⮄⮈⮘⮜˱˂˿⏮⫷⨞⍇⤟⤌⥆⟵⟻⥳⥶⥷⤂◃￩↜↢↤↼⇇⇚⇜⇠⇤↚⇍⇷☚⇺☜⇽⧏⬳⬴⬵⬶⬷⬸⬹⬺⬻⬼⬽⬾⬿⭀⭁⭂⭅⭉⭊⭋🖘🖚↽",
+        "⬉⭦⭶⬁↸⇖⇱"]      # other arrows for up, up right, right, down right, down, down left, left, up left
 
 XSEEN = {}
 
@@ -14,7 +21,7 @@ def xdir(way, turn=0):
     """(rows, cols) step for an arrow, a code such as U, DL, NE or West, or a step. turn = eighths of a turn clockwise."""
     if isinstance(way, str):
         if way not in XSEEN:
-            key = way.replace(chr(65039), "").strip()
+            key = way.replace(chr(65039), "").replace(chr(65038), "").strip()
             spot = next((i for i in range(8) if key == XARROWS[i] or key in XALT[i]), None) if len(key) == 1 else None
             XSEEN[way] = X8[XWORDS[key.upper()] if spot is None else spot]
         way = XSEEN[way]

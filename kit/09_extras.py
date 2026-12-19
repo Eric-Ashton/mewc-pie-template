@@ -23,7 +23,7 @@ def xmoves(route):
     """A route in any spelling as a flat list of single steps: "↑↑→", "U2 R3", "3 ↑ 2 →", "N,E,E", ["NE3", "S"]."""
     if not isinstance(route, str):
         return [step for part in route if isinstance(part, str) for step in xmoves(part)]
-    text = route.replace(chr(65039), "").strip()
+    text = route.replace(chr(65039), "").replace(chr(65038), "").strip()
     if text[:1].isdigit():
         pairs = [(way, count) for count, way in re.findall(r"(\d+)\s*([^\d\s,;]+)", text)]
     else:

@@ -53,14 +53,14 @@ class Run(KitCase):
     LEVEL = "@xrun\ndef l1(laps):\n    return 100 / laps\n"
 
     def test_one_failing_game_keeps_the_rest(self):
-        said = self.cell(self.LEVEL + "picks1 = [xround(l1(x)) for x in [4, 0, 5, 'a', 10]]")
-        self.assertEqual(self.k["picks1"], [25, "ERR", 20, "ERR", 10])
+        said = self.cell(self.LEVEL + "ans1 = [xround(l1(x)) for x in [4, 0, 5, 'a', 10]]")
+        self.assertEqual(self.k["ans1"], [25, "ERR", 20, "ERR", 10])
         self.assertIn("l1(0,) failed: ZeroDivisionError", said)
         self.assertIn("l1('a',) failed: TypeError", said)
 
     def test_an_inner_level_passes_its_error_up(self):
-        said = self.cell(self.LEVEL + "@xrun\ndef l2(laps):\n    return l1(laps) + 1\npicks2 = [l2(x) for x in [4, 0, 5]]")
-        self.assertEqual(self.k["picks2"], [26, "ERR", 21])
+        said = self.cell(self.LEVEL + "@xrun\ndef l2(laps):\n    return l1(laps) + 1\nans2 = [l2(x) for x in [4, 0, 5]]")
+        self.assertEqual(self.k["ans2"], [26, "ERR", 21])
         self.assertEqual(said.count("failed"), 1)
 
     def test_a_level_works_again_after_a_failure(self):
@@ -69,14 +69,68 @@ class Run(KitCase):
         self.assertEqual(self.k["answer"], 25)
 
     def test_a_solve_may_reuse_module_names(self):
-        self.cell("time = signal = sys = traceback = functools = 5\n" + self.LEVEL + "picks1 = [l1(x) for x in [4, 0]]")
-        self.assertEqual(self.k["picks1"], [25, "ERR"])
+        self.cell("time = signal = sys = traceback = functools = 5\n" + self.LEVEL + "ans1 = [l1(x) for x in [4, 0]]")
+        self.assertEqual(self.k["ans1"], [25, "ERR"])
 
     @unittest.skipUnless(hasattr(signal, "setitimer"), "Windows has no interval timer; Excel's Linux has")
     def test_endless_games_are_cut_off_and_the_rest_still_run(self):
         self.k["XBUDGET"] = 1
-        self.cell("@xrun\ndef l3(x):\n    while x < 3: pass\n    return x\npicks3 = [l3(x) for x in [1, 5, 2, 6, 0, 7]]")
-        self.assertEqual(self.k["picks3"], ["ERR", 5, "ERR", 6, "ERR", 7])
+        self.cell("@xrun\ndef l3(x):\n    while x < 3: pass\n    return x\nans3 = [l3(x) for x in [1, 5, 2, 6, 0, 7]]")
+        self.assertEqual(self.k["ans3"], ["ERR", 5, "ERR", 6, "ERR", 7])
+
+
+class Directions(KitCase):
+    def test_every_other_arrow_gives_its_direction(self):
+        k = self.k
+        for spot, symbols in enumerate(k["XALT"]):
+            for symbol in symbols:
+                self.assertEqual(k["xdir"](symbol), k["X8"][spot], symbol)
+                self.assertEqual(k["xarrow"](symbol), k["XARROWS"][spot], symbol)
+        every = "".join(k["XALT"]) + k["XARROWS"]
+        self.assertEqual(len(every), len(set(every)))
+
+    def test_arrows_with_names_that_give_the_direction_agree(self):
+        import unicodedata
+        words = {"UPWARDS": 0, "UP-POINTING": 0, "RIGHTWARDS": 2, "RIGHT-POINTING": 2, "DOWNWARDS": 4, "DOWN-POINTING": 4,
+                 "LEFTWARDS": 6, "LEFT-POINTING": 6, "NORTH EAST": 1, "SOUTH EAST": 3, "SOUTH WEST": 5, "NORTH WEST": 7}
+        checked = 0
+        for spot, symbols in enumerate(self.k["XALT"]):
+            for symbol in symbols:
+                found = sorted((unicodedata.name(symbol).find(word), way) for word, way in words.items() if word in unicodedata.name(symbol))
+                if found and symbol != "\u27a5":       # that one curves down, then points right
+                    self.assertEqual(found[0][1], spot, unicodedata.name(symbol))
+                    checked += 1
+        self.assertGreater(checked, 200)
+
+    def test_arrows_with_no_single_direction_are_not_arrows(self):
+        for symbol in "\u2194\u2195\u21bb\u21ba\u2921\u2922\u21c4\u21c5\u27c0":
+            with self.assertRaises(KeyError):
+                self.k["xdir"](symbol)
+
+    def test_an_emoji_in_its_text_form_still_counts(self):
+        self.assertEqual(self.k["xdir"]("\u261d\ufe0e"), (-1, 0))
+        self.assertEqual(self.k["xdir"]("\u261d\ufe0f"), (-1, 0))
+        self.assertEqual(self.k["xmoves"]("\u261d\ufe0e\u21bd"), [(-1, 0), (0, -1)])
+
+
+class Tables(KitCase):
+    def test_a_piece_of_a_table_is_its_own_table(self):
+        pd = self.k["pd"]
+        table = pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]})
+        piece = table.iloc[1:]
+        piece.iloc[0, 1] = 0
+        column = table["a"]
+        column[0] = 99
+        self.assertEqual(table.values.tolist(), [[1, 4], [2, 5], [3, 6]])
+
+    def test_a_map_can_still_be_written_to(self):
+        pd = self.k["pd"]
+        table = pd.DataFrame([["a", "b"], ["c", "d"]])
+        board = self.k["XMap"](table)
+        board["A1"] = "#"
+        grid = table.values.copy()
+        grid[0, 0] = "#"
+        self.assertEqual(table.iat[0, 0], "a")
 
 
 class Addresses(KitCase):

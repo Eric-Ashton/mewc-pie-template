@@ -58,7 +58,7 @@ def level_parts(code):
     rest = re.sub(r"print\((l\d)\(.*?\)\)", r"print(\1())", rest)
     # an older form has no games variable
     rest = re.sub(r"\n\[(.*) in (xl\(.*)\]$", r"\n\2 [\1]", rest)
-    rest = re.sub(r"\ngames\d = (.*)\npicks\d = \[(.*) in games\d\]\npicks\d$", r"\n\1 [\2]", rest)
+    rest = re.sub(r"\ngames\d = (.*)\n(?:ans|picks)\d = \[(.*) in games\d\]\n(?:ans|picks)\d$", r"\n\1 [\2]", rest)
     return (inputs, rest), names
 
 

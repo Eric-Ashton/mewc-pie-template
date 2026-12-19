@@ -287,8 +287,8 @@ Private Function level_code(ByVal n As Long) As String
     each_game = Replace(each_game, ") for ", ")) for ", 1, 1)
     level_code = code & vbLf & _
         "games" & n & " = " & inputs_read(lvl, width, lvl.first_game, lvl.last_game) & vbLf & _
-        "picks" & n & " = [" & each_game & "games" & n & "]" & vbLf & _
-        "picks" & n
+        "ans" & n & " = [" & each_game & "games" & n & "]" & vbLf & _
+        "ans" & n
 End Function
 
 ' One name per input column. False when the level takes a single row argument
@@ -365,7 +365,7 @@ Public Function argument_name(ByVal header As String) As String
     If used = 0 And count > 0 Then name = words(count)  ' "From" and "To" on their own
     If used <= 1 Then name = swap_word(name, SWAPS)
     If name Like "#*" Then Exit Function                ' 365 or 4x4
-    If in_list(name, NOT_NAMES) Or name Like "l#" Or name Like "games#" Or name Like "picks#" Then name = name & "_in"
+    If in_list(name, NOT_NAMES) Or name Like "l#" Or name Like "games#" Or name Like "ans#" Then name = name & "_in"
     argument_name = name
 End Function
 
