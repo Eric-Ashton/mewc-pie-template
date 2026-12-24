@@ -37,8 +37,8 @@ Public Sub write_nums_sheet()
     alerts = Application.DisplayAlerts
     Application.DisplayAlerts = False
     If has_nums_sheet(book) Then
-        book.Worksheets(NUMS_SHEET).Visible = xlSheetVisible
-        book.Worksheets(NUMS_SHEET).Delete
+        book.Worksheets(own_name(NUMS_SHEET)).Visible = xlSheetVisible
+        book.Worksheets(own_name(NUMS_SHEET)).Delete
     End If
     Application.DisplayAlerts = alerts
     Set sheet = book.Worksheets.Add(After:=book.Sheets(book.Sheets.Count))
@@ -72,14 +72,14 @@ End Sub
 Public Function has_nums_sheet(ByVal book As Workbook) As Boolean
     Dim found As Object
     On Error Resume Next
-    Set found = book.Worksheets(NUMS_SHEET)
+    Set found = book.Worksheets(own_name(NUMS_SHEET))       ' __nums when the case has a _nums of its own
     has_nums_sheet = Not found Is Nothing
     On Error GoTo 0
 End Function
 
 Public Function nums_line(ByVal book As Workbook) As String
     If Not has_nums_sheet(book) Then Exit Function
-    nums_line = "# nums = xl(""" & NUMS_SHEET & "!" & absolute_ref("A1:E" & (NUMS_COUNT + 1)) & """, headers=True).set_index(""n"")" & _
+    nums_line = "# nums = xl(""" & own_name(NUMS_SHEET) & "!" & absolute_ref("A1:E" & (NUMS_COUNT + 1)) & """, headers=True).set_index(""n"")" & _
                 "   # number words and primes: take away the first # to load them"
 End Function
 

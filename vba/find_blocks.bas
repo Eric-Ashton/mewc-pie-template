@@ -26,7 +26,7 @@ End Type
 ' One sheet, in the sheet's own row and column numbers
 Public Type Grid
     title As String
-    on_case As Boolean
+    on_case As Boolean      ' a sheet with questions: the Case sheet, or a level's or the bonuses' own sheet
     used As Box
     txt() As String         ' the value as text, "" when there is none
     kind() As Byte          ' 0 nothing, 1 text, 2 number
@@ -90,6 +90,8 @@ Public blocks() As Block
 Public block_count As Long
 
 Private Const XML_SPREADSHEET As Long = 11      ' xlRangeValueXMLSpreadsheet
+Private Const CASE_TITLE_ROWS As Long = 11      ' no table of the case starts in these rows of the Case sheet
+Private Const LEVEL_TITLE_ROWS As Long = 3      ' ... or in these of a sheet that holds one level
 Private Const MOST_CELLS As Long = 1000000
 
 ' === The whole case ===========================================================
@@ -103,7 +105,7 @@ Public Sub find_all_blocks(ByVal sheets As Collection)
         n = grid_count + 1
         On Error GoTo Unreadable
         Call read_sheet(ws, grids(n))
-        grids(n).on_case = (ws.name = case_worksheet.name)
+        grids(n).on_case = is_question_sheet(ws.name)
         grid_count = n
         If grids(n).on_case Then Call scan_case_sheet(n) Else Call scan_data_sheet(n)
 NextSheet:
@@ -1728,16 +1730,22 @@ End Sub
 
 Private Sub case_tables(ByVal sheet As Long, ByRef s As Grid, ByRef lone() As Byte, ByRef list As BoxList)
     Dim mask() As Byte, r As Long, c As Long, n As Long, w As Long, h As Long, y As Long, x As Long
-    Dim prose As Boolean, taken As Box, inside As Boolean
+    Dim prose As Boolean, taken() As Box, level_count As Long, inside As Boolean
     ReDim mask(0 To s.used.r1 + 2, 0 To s.used.c1 + 2)
     ReDim lone(0 To s.used.r1 + 2, 0 To s.used.c1 + 2)
+    ReDim taken(1 To number_of_levels + 1)
+    For n = 1 To number_of_levels               ' the level tables on this sheet
+        If level_sheet_name(n) = s.title Then
+            level_count = level_count + 1
+            taken(level_count) = level_box(n)
+        End If
+    Next n
     For c = s.used.c0 To s.used.c1
         For r = s.used.r0 To s.used.r1
             If s.kind(r, c) Then
                 inside = False
-                For n = 1 To number_of_levels
-                    taken = level_box(n)
-                    If r >= taken.r0 And r <= taken.r1 And c >= taken.c0 And c <= taken.c1 Then inside = True: Exit For
+                For n = 1 To level_count
+                    If r >= taken(n).r0 And r <= taken(n).r1 And c >= taken(n).c0 And c <= taken(n).c1 Then inside = True: Exit For
                 Next n
                 If Not inside Then
                     w = most(s.across(r, c), 1): h = most(s.down(r, c), 1)
@@ -1775,8 +1783,9 @@ Private Sub one_case_table(ByVal sheet As Long, ByRef s As Grid, ByRef area As B
     blocks(n).maybe = Not blocks(n).marked Or rows_of(b) < 2 Or blocks(n).kind = "Ignore" Or (rows_of(b) = 2 And cols_of(b) < 4)
     text = LCase$(row_text(s, b.r0, b.c0, b.c1))
     If InStr(text, "level code") > 0 Or (InStr(text, "point") > 0 And InStr(text, "answer") > 0) Then ok = False
-    If b.r0 < 12 Then ok = False
-    level = level_at(b.r0)
+    ' The title and the score fill the top of the Case sheet, and the first rows of a level's own sheet
+    If b.r0 < IIf(s.title = case_worksheet.name, CASE_TITLE_ROWS, LEVEL_TITLE_ROWS) + 1 Then ok = False
+    level = level_at(s.title, b.r0)
     If level = -1 Then If lists_levels(s, b) Then ok = False
     If level = 0 Then ok = False            ' below the last level
     If Not ok Then block_count = n - 1: Exit Sub
@@ -1804,17 +1813,22 @@ Private Sub one_case_table(ByVal sheet As Long, ByRef s As Grid, ByRef area As B
 End Sub
 
 ' A table of contents: Level 1, Level 2, Level 3 (or Mission 1, Mission 2) down one of
-' its first columns, or the difficulty and the points of each level.
+' its first columns, or the difficulty and the points of each level. With the levels on
+' sheets of their own it is the score table, which names those sheets down a column.
 Private Function lists_levels(ByRef s As Grid, ByRef b As Box) As Boolean
-    Dim r As Long, c As Long, n As Long, text As String
+    Dim r As Long, c As Long, n As Long, sheets As Long, text As String
     text = LCase$(row_text(s, b.r0, b.c0, b.c1))
     If InStr(text, "difficult") > 0 And InStr(text, "point") > 0 Then lists_levels = True: Exit Function
     For c = b.c0 To least(b.c0 + 1, b.c1)
-        n = 0
+        n = 0: sheets = 0
         For r = b.r0 To b.r1
             If s.txt(r, c) Like "[A-Za-z]*[a-z] " & n + 1 Then n = n + 1
+            If split_case And Len(s.txt(r, c)) > 0 And s.txt(r, c) <> s.title Then
+                If is_question_sheet(s.txt(r, c)) Then sheets = sheets + 1
+            End If
         Next r
         If n >= 3 And n >= number_of_levels - 1 Then lists_levels = True: Exit Function
+        If sheets >= 3 And sheets >= number_of_levels - 1 Then lists_levels = True: Exit Function
     Next c
 End Function
 

@@ -5,6 +5,11 @@ Attribute VB_Name = "setup_workbook_subs"
 ' Edited from the module of the same name in the EFL template (mewc-lambdas).
 ' The import, the row labels, AG and Hints come from there. The level tabs are
 ' gone: level_cells writes the Python on the Case sheet instead.
+'
+' Two layouts are handled. In most cases the bonuses and the levels are on the Case
+' sheet. In the layout of the Brazilian cases (split_case) the Case sheet has the
+' instructions and the score, each level has a sheet of its own and so have the
+' bonuses. classify_case finds out which it is from what is on the sheets.
 '==============================================================================
 Option Explicit
 Option Private Module   ' keep these subs out of the Alt+F8 list; the Setup button still reaches them
@@ -30,6 +35,15 @@ Public case_worksheet As Worksheet
 Public case_copy As Worksheet
 Public all_games_worksheet As Worksheet
 
+' Where the questions are. level_sheets holds the Case sheet alone, or with split_case
+' the sheets of the levels in level order. label_sheets holds the copy of each that
+' carries the row labels. The bonuses of a split case are on bonus_worksheet.
+Public split_case As Boolean
+Public level_sheets As Collection
+Public label_sheets As Collection
+Public bonus_worksheet As Worksheet
+Public bonus_labels As Worksheet
+
 ' The three Prep inputs, read by read_prep_inputs
 Public case_path As String
 Public case_filename As String
@@ -52,6 +66,11 @@ Private gCaseSheets As Collection
 Private gCaseColWidths As Collection
 Private gSourceSheetNames As Collection   ' imported sheet names in the case file's own order (minus the case sheet) - drives order_worksheets
 Private gCaseWasOpen As Boolean     ' the case file was already open in Excel - leave it open
+Private gCaseNames As Object        ' lower-case names of the case file's sheets, while and after a setup (see own_name)
+Private gLabelCopies As Collection  ' every "case copy" sheet, for delete_case_copy
+
+' This template's own sheets. A case with a sheet of one of these names keeps it.
+Private Const OWN_SHEETS As String = "Prep|AG|Hints|ErrorLog|_nums|_blocks|case copy"
 
 ' Lightweight per-stage timing. TimeMark records the seconds elapsed since the
 ' previous mark; WriteTimingLog dumps the whole breakdown to the ErrorLog sheet
@@ -104,7 +123,7 @@ Public Sub setup_workbook()
     Call check_kit
     Call set_normal_style
     Err.Clear: Call TimeMark("07 set_normal_style")
-    Call classify_rows
+    Call classify_case
     Err.Clear: Call TimeMark("08 classify_rows")
     Call record_levels
     Err.Clear: Call TimeMark("09 record_levels")
@@ -159,7 +178,7 @@ End Sub
 ' === Prep inputs ==============================================================
 
 Private Sub read_prep_inputs()
-    Set prep_worksheet = ThisWorkbook.Worksheets("Prep")
+    Set prep_worksheet = ThisWorkbook.Worksheets(own_name("Prep"))
     case_path = Trim$(CStr(prep_worksheet.Range("C1").Value))
     Do While Right$(case_path, 1) = "\" And Len(case_path) > 3
         case_path = Left$(case_path, Len(case_path) - 1)
@@ -249,6 +268,82 @@ Private Sub check_kit()
         Call LogError(0, "No Python kit on Prep from " & KIT_FIRST_CELL & " down. Run load_kit on the template.", "check_kit")
     End If
 End Sub
+
+' === This template's own sheets ================================================
+
+' The name of one of this template's own sheets: Prep, AG, Hints, ErrorLog, _nums,
+' _blocks or case copy. A case that has a sheet of that name keeps it, and the
+' template's sheet gets an underscore in front (two if the case has that one too).
+' So of the sheets that differ only in the underscores in front, the template's is
+' the one with the most. During a setup the name is worked out from the names the case
+' brought, because AG and Hints are not there yet. At any other time it is read from
+' the sheets of the workbook.
+Public Function own_name(ByVal base As String) As String
+    Dim core As String, front As Long, most As Long, n As Long, key As Variant, sh As Object
+    core = without_front(base)
+    front = Len(base) - Len(core)
+    most = -1
+    If Not gCaseNames Is Nothing Then
+        For Each key In gCaseNames.Keys
+            If without_front(CStr(key)) = LCase$(core) Then
+                n = Len(key) - Len(core)
+                If n > most Then most = n
+            End If
+        Next key
+        own_name = String$(IIf(most >= front, most + 1, front), "_") & core
+    Else
+        own_name = base
+        For Each sh In ThisWorkbook.Sheets
+            If LCase$(without_front(sh.Name)) = LCase$(core) Then
+                n = Len(sh.Name) - Len(core)
+                If n > most Then most = n: own_name = sh.Name
+            End If
+        Next sh
+    End If
+End Function
+
+Private Function without_front(ByVal text As String) As String
+    Do While Left$(text, 1) = "_"
+        text = Mid$(text, 2)
+    Loop
+    without_front = text
+End Function
+
+' Run with the case workbook open and before its sheets are copied in: gives way to the
+' case wherever one of its sheets has the name of one of this template's.
+Private Sub clear_own_names()
+    Dim base As Variant, ws As Worksheet, now_named As Object, wanted As String
+    Set gCaseNames = Nothing
+    Set now_named = CreateObject("Scripting.Dictionary")
+    For Each base In Split(OWN_SHEETS, "|")
+        now_named(base) = own_name(CStr(base))
+    Next base
+    Set gCaseNames = CreateObject("Scripting.Dictionary")
+    For Each ws In case_workbook.Worksheets
+        gCaseNames(LCase$(ws.Name)) = True
+    Next ws
+    For Each base In Split(OWN_SHEETS, "|")
+        wanted = own_name(CStr(base))
+        If wanted <> now_named(base) And SheetExists(attempt_workbook, CStr(now_named(base))) Then
+            attempt_workbook.Worksheets(CStr(now_named(base))).Name = wanted
+        End If
+        If wanted <> base Then
+            Call LogError(0, "The case has a sheet named " & Mid$(wanted, 2) & ", so this template's " & base & _
+                          " sheet is named " & wanted & ".", "import_case")
+        End If
+    Next base
+End Sub
+
+' The Case sheet, and with split_case the sheets of the levels and of the bonuses.
+Public Function is_question_sheet(ByVal sheet_name As String) As Boolean
+    Dim ws As Variant
+    If sheet_name = case_worksheet.Name Then is_question_sheet = True: Exit Function
+    If Not split_case Then Exit Function
+    For Each ws In level_sheets
+        If ws.Name = sheet_name Then is_question_sheet = True: Exit Function
+    Next ws
+    If Not bonus_worksheet Is Nothing Then is_question_sheet = (bonus_worksheet.Name = sheet_name)
+End Function
 
 ' The tables and maps of every visible sheet but the answers. The Case sheet goes first
 ' and must still be as the author left it.
@@ -370,6 +465,7 @@ Private Sub import_case()
     End If
     Application.AskToUpdateLinks = prev_ask_update
     Application.AutomationSecurity = prev_auto_sec
+    Call clear_own_names
     Call TimeMark("03 open case workbook")
 
     ' --- Candidate names for the case-content sheet ---
@@ -393,8 +489,8 @@ Private Sub import_case()
             attempt_workbook.Worksheets(CStr(cand)).Delete
         End If
     Next cand
-    If SheetExists(attempt_workbook, "case copy") Then
-        attempt_workbook.Worksheets("case copy").Delete
+    If SheetExists(attempt_workbook, own_name("case copy")) Then
+        attempt_workbook.Worksheets(own_name("case copy")).Delete
     End If
     Application.DisplayAlerts = alerts_prev
 
@@ -632,12 +728,7 @@ Private Sub import_case()
 
     ' The setup writes on the Case sheet. A password it cannot remove is logged here,
     ' because every later stage would fail with a less helpful message.
-    If case_worksheet.ProtectContents Then
-        On Error Resume Next
-        case_worksheet.Unprotect ""
-        On Error GoTo ErrorHandler
-        If case_worksheet.ProtectContents Then Call LogError(0, "The Case sheet has a password, so nothing can be written on it.", "import_case")
-    End If
+    Call unlock_sheet(case_worksheet)
     case_worksheet.Tab.Color = RGB(255, 0, 0)
     Call TimeMark("06 junk-sheet cleanup")
     Exit Sub
@@ -655,6 +746,14 @@ ErrorHandler:
     Err.Raise e_num, "import_case", e_desc
 
 
+End Sub
+
+Private Sub unlock_sheet(ByVal ws As Worksheet)
+    If Not ws.ProtectContents Then Exit Sub
+    On Error Resume Next
+    ws.Unprotect ""
+    On Error GoTo 0
+    If ws.ProtectContents Then Call LogError(0, "The " & ws.Name & " sheet has a password, so nothing can be written on it.", "import_case")
 End Sub
 
 ' === Timing (diagnostics) ===================================================
@@ -716,12 +815,12 @@ End Sub
 ' Returns the ErrorLog sheet, creating it (appended to the tab strip) if it
 ' doesn't exist yet. Shared by WriteTimingLog and order_worksheets.
 Private Function ErrorLogSheet() As Worksheet
-    If SheetExists(ThisWorkbook, "ErrorLog") Then
-        Set ErrorLogSheet = ThisWorkbook.Sheets("ErrorLog")
+    If SheetExists(ThisWorkbook, own_name("ErrorLog")) Then
+        Set ErrorLogSheet = ThisWorkbook.Sheets(own_name("ErrorLog"))
     Else
         Set ErrorLogSheet = ThisWorkbook.Sheets.Add( _
             After:=ThisWorkbook.Sheets(ThisWorkbook.Sheets.count))
-        ErrorLogSheet.Name = "ErrorLog"
+        ErrorLogSheet.Name = own_name("ErrorLog")
     End If
 End Function
 
@@ -730,7 +829,9 @@ End Function
 '   order (hidden ones included, in place), then anything else that exists, then
 '   ErrorLog and _blocks (both hidden).
 ' Prep has to be first: Python cells run sheet by sheet in tab order, and the kit
-' on Prep must run before the Case sheet uses it.
+' on Prep must run before the Case sheet uses it. For the same reason the bonus sheet
+' of a split case goes right after the sheet of the last level, wherever the author
+' had it: a bonus can then use what the levels made.
 ' Robustness rules, learned the hard way:
 '   * Every sheet is found BY NAME. Nothing assumes a sheet sits at a given
 '     index, because add-ins and case authors leave hidden / very-hidden sheets
@@ -761,21 +862,26 @@ Private Sub order_worksheets()
     Set seen = CreateObject("Scripting.Dictionary")
     seen.CompareMode = vbTextCompare
 
-    Dim nm As Variant
-    For Each nm In Array("Prep", "Case", "AG", "Hints")
+    Dim nm As Variant, bonus_name As String, last_level As String
+    If split_case Then
+        If Not bonus_worksheet Is Nothing Then bonus_name = bonus_worksheet.Name
+        If level_sheets.count > 0 Then last_level = level_sheets(level_sheets.count).Name
+    End If
+    For Each nm In Array(own_name("Prep"), "Case", own_name("AG"), own_name("Hints"))
         Call AddSheetIfExists(wb, CStr(nm), desired, seen)
     Next nm
     If Not gSourceSheetNames Is Nothing Then
         For Each nm In gSourceSheetNames
-            Call AddSheetIfExists(wb, CStr(nm), desired, seen)
+            If Len(last_level) = 0 Or CStr(nm) <> bonus_name Then Call AddSheetIfExists(wb, CStr(nm), desired, seen)
+            If Len(last_level) > 0 And CStr(nm) = last_level Then Call AddSheetIfExists(wb, bonus_name, desired, seen)
         Next nm
     End If
     Dim sh As Object
     For Each sh In wb.Sheets               ' leftovers keep their current relative order
-        If sh.Name <> "ErrorLog" And sh.Name <> "_blocks" Then Call AddSheetIfExists(wb, sh.Name, desired, seen)
+        If sh.Name <> own_name("ErrorLog") And sh.Name <> own_name("_blocks") Then Call AddSheetIfExists(wb, sh.Name, desired, seen)
     Next sh
-    Call AddSheetIfExists(wb, "ErrorLog", desired, seen)
-    Call AddSheetIfExists(wb, "_blocks", desired, seen)
+    Call AddSheetIfExists(wb, own_name("ErrorLog"), desired, seen)
+    Call AddSheetIfExists(wb, own_name("_blocks"), desired, seen)
 
     ' Unhide everything (remembering what to restore), shuffle, restore.
     Dim vis As Object
@@ -991,9 +1097,170 @@ Private Sub AdoptCaseThemeColors()
     On Error GoTo 0
 End Sub
 
+' === Which sheets hold the questions ===========================================
+
+' Labels the rows of the Case sheet. A Case sheet without a level table means the levels
+' are on sheets of their own: those sheets are then found by what is on them and labelled
+' in the same way, in level order, and the sheet with the bonuses is remembered.
+Private Sub classify_case()
+    Dim found As Collection, sheet_name As Variant, ws As Worksheet, total As Long
+    Dim main_copy As Worksheet, main_rows As Long, main_cols As Long, names As String
+    On Error GoTo ErrorHandler
+    split_case = False
+    Set bonus_worksheet = Nothing
+    Set bonus_labels = Nothing
+    Set level_sheets = New Collection
+    Set label_sheets = New Collection
+    Set gLabelCopies = New Collection
+
+    Call classify_rows(case_worksheet, 0)
+    If number_of_levels > 0 Then
+        level_sheets.Add case_worksheet
+        label_sheets.Add case_copy
+        Exit Sub
+    End If
+
+    Set found = question_sheets()
+    Set main_copy = case_copy: main_rows = last_row_case: main_cols = last_col_case
+    For Each sheet_name In found
+        Set ws = attempt_workbook.Worksheets(CStr(sheet_name))
+        Call unlock_sheet(ws)
+        Call classify_rows(ws, total)
+        If number_of_levels > 0 Then
+            level_sheets.Add ws
+            label_sheets.Add case_copy
+            total = total + number_of_levels
+            names = names & ", " & ws.Name
+        ElseIf bonus_worksheet Is Nothing And Application.WorksheetFunction.CountIf(case_copy.Columns(1), "Bonus Question") > 0 Then
+            Set bonus_worksheet = ws
+            Set bonus_labels = case_copy
+        End If
+    Next sheet_name
+    number_of_levels = total
+    Set case_copy = main_copy: last_row_case = main_rows: last_col_case = main_cols
+    If total = 0 Then
+        Set bonus_worksheet = Nothing
+        Call LogError(0, "No level table found on the Case sheet or on any other sheet (expected rows like " & _
+                      "'Game # | Level | Points | Answer' above each block of questions); " & _
+                      "no level cells can be written.", "classify_rows")
+        Exit Sub
+    End If
+    split_case = True
+    Call LogError(0, "The levels are on sheets of their own: " & Mid$(names, 3) & ". Bonuses: " & _
+                  IIf(bonus_worksheet Is Nothing, "no sheet found", bonus_worksheet.Name) & ".", "classify_case")
+    Exit Sub
+ErrorHandler:
+    Dim e_num As Long, e_desc As String
+    e_num = Err.Number: e_desc = Err.Description
+    Call LogError(e_num, e_desc, "classify_case")
+    Err.Raise e_num, "classify_case", e_desc
+End Sub
+
+' The names of the visible sheets, other than the Case sheet and the answers, that hold a
+' question table: a header row with a points and an answer column, and a game or a bonus
+' under it. They come in level order when every level sheet names its level in column C
+' and no two name the same one, and otherwise in tab order.
+Private Function question_sheets() As Collection
+    Dim names() As String, level() As Long, n As Long, k As Long, j As Long, sheet_name As Variant
+    Dim ws As Worksheet, found_level As Long, in_order As Boolean, text As String, number As Long
+    Dim out As New Collection
+    Set question_sheets = out
+    If gSourceSheetNames Is Nothing Then Exit Function
+    ReDim names(1 To gSourceSheetNames.count + 1)
+    ReDim level(1 To gSourceSheetNames.count + 1)
+    For Each sheet_name In gSourceSheetNames
+        If SheetExists(attempt_workbook, CStr(sheet_name)) Then
+            Set ws = attempt_workbook.Worksheets(CStr(sheet_name))
+            If ws.Visible = xlSheetVisible And Not LCase$(ws.Name) Like "answer*" Then
+                If has_question_table(ws, found_level) Then
+                    n = n + 1
+                    names(n) = ws.Name
+                    level(n) = found_level
+                End If
+            End If
+        End If
+    Next sheet_name
+
+    in_order = True                         ' -1 is a bonus sheet, 0 a level that is not named
+    For k = 1 To n
+        If level(k) = 0 Then in_order = False
+        For j = 1 To k - 1
+            If level(k) > 0 And level(j) = level(k) Then in_order = False
+        Next j
+    Next k
+    If in_order Then
+        For k = 2 To n
+            text = names(k): number = level(k)
+            j = k - 1
+            Do While j >= 1
+                If level(j) <= number Then Exit Do
+                names(j + 1) = names(j): level(j + 1) = level(j)
+                j = j - 1
+            Loop
+            names(j + 1) = text: level(j + 1) = number
+        Next k
+    End If
+    For k = 1 To n
+        out.Add names(k)
+    Next k
+End Function
+
+' level: the number in column C of the first game, 0 when there is none, -1 for bonuses.
+Private Function has_question_table(ByVal ws As Worksheet, ByRef level As Long) As Boolean
+    Const MOST_ROWS As Long = 400
+    Const LOOK_AHEAD As Long = 15
+    Dim v As Variant, rows As Long, r As Long, k As Long, seen As Long
+    Dim fB As String, fD As String, fE As String, b As Variant, d As Variant
+    level = 0
+    rows = GetLastUsedRow(ws)
+    If rows < 2 Then Exit Function
+    If rows > MOST_ROWS Then rows = MOST_ROWS
+    v = ws.Range("B1:E" & rows).Value
+    For r = 1 To rows - 1
+        fB = FoldText(shown_text(v(r, 1))): fD = FoldText(shown_text(v(r, 3))): fE = FoldText(shown_text(v(r, 4)))
+        If HasAnyWord(fE, ANSWER_WORDS) And IsHeaderRow(fB, fD, fE) Then
+            seen = 0
+            For k = r + 1 To rows
+                b = v(k, 1): d = v(k, 3)
+                If Len(shown_text(b) & shown_text(v(k, 2)) & shown_text(d) & shown_text(v(k, 4))) > 0 Then
+                    seen = seen + 1
+                    If Len(shown_text(d)) > 0 And IsNumeric(d) And VarType(d) <> vbBoolean Then
+                        If d <> 0 And Len(shown_text(b)) > 0 Then
+                            If IsNumeric(b) Then
+                                level = LevelNumberOf(v(k, 2))
+                                has_question_table = True
+                                Exit Function
+                            ElseIf HasAnyWord(FoldText(shown_text(b)), BONUS_WORDS) Then
+                                level = -1
+                                has_question_table = True
+                                Exit Function
+                            End If
+                        End If
+                    End If
+                    If seen >= LOOK_AHEAD Then Exit For
+                End If
+            Next k
+        End If
+    Next r
+End Function
+
+' A cell value as trimmed text, "" for an error value.
+Private Function shown_text(ByVal value As Variant) As String
+    If IsError(value) Or IsEmpty(value) Then Exit Function
+    shown_text = Trim$(CStr(value))
+End Function
+
+' The names for the copies with the row labels: case copy, case copy 2, case copy 3.
+Private Function next_copy_name() As String
+    next_copy_name = own_name("case copy") & IIf(gLabelCopies.count > 0, " " & gLabelCopies.count + 1, "")
+End Function
+
 ' === Classify Rows Subroutine ===
-' Parse case workbook and classify which rows are questions, instructions etc...
-Private Sub classify_rows()
+' Parse a sheet with questions and classify which rows are questions, instructions etc.
+' The labels go in column A of a copy of the sheet, which becomes case_copy. With the
+' levels on sheets of their own this runs once for each sheet, and level_base is the
+' number of levels on the sheets before this one, so the labels count on from there.
+Private Sub classify_rows(ByVal ws As Worksheet, ByVal level_base As Long)
     On Error GoTo ErrorHandler
     Dim i As Long, header_count As Long
     Dim colB As String, colDStr As String, colE As String, colD As Variant
@@ -1001,7 +1268,9 @@ Private Sub classify_rows()
     
     On Error GoTo ErrorHandler
     
-    Set case_copy = MakeCaseCopy(attempt_workbook, case_worksheet)
+    number_of_levels = 0
+    Set case_copy = MakeCaseCopy(attempt_workbook, ws, next_copy_name())
+    gLabelCopies.Add case_copy
 
     case_copy.Cells.UnMerge
     ' Clear any pre-existing content and conditional formatting in col A before
@@ -1061,7 +1330,8 @@ Private Sub classify_rows()
                 case_copy.Cells(i, 1).Value = "Spacing Row"
             Case IsHeaderRow(fB, fD, fE)
                 case_copy.Cells(i, 1).Value = "Header"
-            Case IsNumeric(colD) And colD <> 0 And HasAnyWord(fB, BONUS_WORDS)
+            ' Not a tick box: a split case has "Bonus | score | TRUE" at the top of its bonus sheet
+            Case IsNumeric(colD) And VarType(colD) <> vbBoolean And colD <> 0 And HasAnyWord(fB, BONUS_WORDS)
                 case_copy.Cells(i, 1).Value = "Bonus Question"
             ' A real example row has an actual numeric 0 in Points (col D). Require
             ' col D to be non-blank first: a blank cell is Empty, and VBA treats
@@ -1120,7 +1390,7 @@ Private Sub classify_rows()
                 under_header = Not IsError(case_copy.Cells(i, 5).Value)
                 If under_header Then under_header = HasAnyWord(FoldText(CStr(case_copy.Cells(i, 5).Value)), ANSWER_WORDS)
             Case "Instructions"
-                If under_header Then If IsNamedBonusRow(i) Then case_copy.Cells(i, 1).Value = "Bonus Question"
+                If under_header Then If IsNamedBonusRow(case_copy, i) Then case_copy.Cells(i, 1).Value = "Bonus Question"
         End Select
     Next i
 
@@ -1213,13 +1483,7 @@ Private Sub classify_rows()
             header_row_numbers(header_count) = i
         End If
     Next i
-    If header_count = 0 Then
-        number_of_levels = 0
-        Call LogError(0, "No table header rows recognised on the Case sheet (expected rows like " & _
-                      "'Game # | Level | Points | Answer' above each block of questions); " & _
-                      "no level cells can be written.", "classify_rows")
-        Exit Sub
-    End If
+    If header_count = 0 Then Exit Sub       ' classify_case says so when no sheet has a level
     ReDim Preserve header_row_numbers(1 To header_count)
 
     ' ---- Label each header from the rows BENEATH it, not from its position ----------
@@ -1242,7 +1506,8 @@ Private Sub classify_rows()
             cls = CStr(case_copy.Cells(j2, 1).Value)
             If cls = "Bonus Question" Then n_bonus = n_bonus + 1
             If cls = "Level Question" And lvl_from_data = 0 Then
-                lvl_from_data = LevelNumberOf(case_copy.Cells(j2, 3).Value)
+                lvl_from_data = LevelNumberOf(case_copy.Cells(j2, 3).Value) - level_base
+                If lvl_from_data < 0 Then lvl_from_data = 0
             End If
         Next j2
         If n_bonus > 0 And lvl_from_data = 0 Then
@@ -1284,7 +1549,7 @@ Private Sub classify_rows()
         If hdr_level(h) = 0 Then
             case_copy.Cells(header_row_numbers(h), 1).Value = "Bonus Header"
         Else
-            case_copy.Cells(header_row_numbers(h), 1).Value = "Level " & hdr_level(h) & " Header"
+            case_copy.Cells(header_row_numbers(h), 1).Value = "Level " & hdr_level(h) + level_base & " Header"
         End If
     Next h
 
@@ -1302,7 +1567,7 @@ Private Sub classify_rows()
                 If hdr_level(next_h) = 0 Then
                     case_copy.Cells(i, 1).Value = "General Instructions"
                 Else
-                    case_copy.Cells(i, 1).Value = "Level " & hdr_level(next_h) & " Instructions"
+                    case_copy.Cells(i, 1).Value = "Level " & hdr_level(next_h) + level_base & " Instructions"
                 End If
             End If
         End If
@@ -1317,7 +1582,7 @@ Private Sub classify_rows()
         End If
         Select Case case_copy.Cells(i, 1).Value
             Case "Example Question", "Level Question"
-                If cur_level >= 1 Then case_copy.Cells(i, 1).Value = "Level " & cur_level & " " & case_copy.Cells(i, 1).Value
+                If cur_level >= 1 Then case_copy.Cells(i, 1).Value = "Level " & cur_level + level_base & " " & case_copy.Cells(i, 1).Value
         End Select
     Next i
 
@@ -1333,7 +1598,7 @@ ErrorHandler:
 End Sub
 
 ' === AG: every game on one sheet ==============================================
-' One row per game, with its answer looked up from Case column E.
+' One row per game, with its answer looked up from column E of the sheet the game is on.
 Private Sub create_all_games_worksheet()
     On Error GoTo ErrorHandler
 
@@ -1348,12 +1613,14 @@ Private Sub create_all_games_worksheet()
     End If
 
     Dim wsAG As Worksheet
-    Dim lastRowAG As Long, lastColAG As Long
+    Dim lastRowAG As Long
     Dim rng As Range
 
     Dim firstRowByLevel() As Long
     Dim lastRowByLevel() As Long
+    Dim sheetByLevel() As String
     Dim gameToLevel As Object
+    Dim q As Long, part As Worksheet, labels As Worksheet, part_rows As Long, label_rows As Long
 
     Dim i As Long, r As Long
     Dim lbl As String, lvl As Long, p1 As Long, p2 As Long, numTxt As String
@@ -1362,60 +1629,50 @@ Private Sub create_all_games_worksheet()
     Dim f As String
     Dim caseName As String
 
+    If label_sheets Is Nothing Then
+        Call LogError(0, "Skipped: no sheet with levels was labelled.", "create_all_games_worksheet")
+        Exit Sub
+    ElseIf label_sheets.count = 0 Then
+        Call LogError(0, "Skipped: no sheet with levels was labelled.", "create_all_games_worksheet")
+        Exit Sub
+    End If
+
     ' A model file that already holds an AG sheet is being rebuilt
-    If SheetExists(attempt_workbook, "AG") Then attempt_workbook.Worksheets("AG").Delete
+    If SheetExists(attempt_workbook, own_name("AG")) Then attempt_workbook.Worksheets(own_name("AG")).Delete
 
-    ' Copy case_copy to AG
-    ' Right after case_copy, which is visible. After the last tab would go wrong when
-    ' that tab is hidden (Answers, in a Hidden Feedback file): the copy lands before it.
-    case_copy.Copy After:=case_copy
-    Set all_games_worksheet = attempt_workbook.Sheets(case_copy.Index + 1)
-    all_games_worksheet.Name = "AG"
-    Set wsAG = all_games_worksheet
-
-    ' Values in place of formulas: Axel the Elf numbers its games =B57+1, which turns
-    ' into #REF! once the rows between the levels are deleted.
-    wsAG.UsedRange.Copy
-    wsAG.UsedRange.PasteSpecial Paste:=xlPasteValues
-    Application.CutCopyMode = False
-
-    ' Prepare a view of AG's used range
-    lastRowAG = wsAG.Cells(wsAG.Rows.count, 1).End(xlUp).Row
-    lastColAG = wsAG.Cells(1, wsAG.Columns.count).End(xlToLeft).Column
-    Set rng = wsAG.Range(wsAG.Cells(1, 1), wsAG.Cells(lastRowAG, lastColAG))
-
-    ' Keep only rows whose classification (col A) is a "... Level Question"; delete
-    ' every other (non-game) row. Deterministic bottom-up loop rather than an
-    ' AutoFilter + SpecialCells(xlCellTypeVisible).Delete, which could silently no-op
-    ' on some cases (a fragmented visible range or filter state carried over on the
-    ' copied sheet under On Error Resume Next) and leave non-game rows in AG.
-    Dim rDel As Long
-    For rDel = lastRowAG To 1 Step -1
-        If InStr(1, CStr(wsAG.Cells(rDel, 1).Value), "Level Question", vbTextCompare) = 0 Then
-            wsAG.Rows(rDel).Delete
+    ' The game rows of every sheet with levels, one sheet under the other. The first
+    ' sheet's copy becomes AG, so its column widths come along.
+    For q = 1 To label_sheets.count
+        Set labels = label_sheets(q)
+        Set part = games_only(labels)
+        If wsAG Is Nothing Then
+            Set wsAG = part
+            wsAG.Name = own_name("AG")
+        Else
+            part_rows = GetLastUsedRow(part)
+            If part_rows > 0 Then
+                part.Range(part.Cells(1, 1), part.Cells(part_rows, GetLastUsedCol(part))).Copy _
+                    Destination:=wsAG.Cells(GetLastUsedRow(wsAG) + 1, 1)
+            End If
+            part.Delete
         End If
-    Next rDel
-
-    ' Recompute last row after deletions
-    lastRowAG = wsAG.Cells(wsAG.Rows.count, 1).End(xlUp).Row
-
-    ' Remove label column so Column A holds the game name
-    wsAG.Columns(1).Delete
-
-    ' Remove pictures copied over with the sheet (if any)
-    On Error Resume Next
-    wsAG.Pictures.Delete
-    On Error GoTo ErrorHandler
+    Next q
+    Set all_games_worksheet = wsAG
+    lastRowAG = GetLastUsedRow(wsAG)
 
     ' -------------------------------------------------------------------------
-    ' Build level ? [firstRow, lastRow] bounds and gameName ? level map (from case_copy)
+    ' Build level ? [firstRow, lastRow] bounds and gameName ? level map (from the labels)
     ' -------------------------------------------------------------------------
     ReDim firstRowByLevel(1 To number_of_levels)
     ReDim lastRowByLevel(1 To number_of_levels)
+    ReDim sheetByLevel(1 To number_of_levels)
     Set gameToLevel = CreateObject("Scripting.Dictionary")
 
-    For i = 1 To last_row_case
-        lbl = CStr(case_copy.Cells(i, 1).Value)
+    For q = 1 To label_sheets.count
+      Set labels = label_sheets(q)
+      label_rows = GetLastUsedRow(labels)
+      For i = 1 To label_rows
+        lbl = CStr(labels.Cells(i, 1).Value)
 
         ' Identify "Level X Level Question" and parse X
         If InStr(1, lbl, "Level ", vbTextCompare) > 0 And _
@@ -1430,9 +1687,10 @@ Private Sub create_all_games_worksheet()
                     If lvl >= 1 And lvl <= number_of_levels Then
                         If firstRowByLevel(lvl) = 0 Then firstRowByLevel(lvl) = i
                         lastRowByLevel(lvl) = i
+                        sheetByLevel(lvl) = level_sheets(q).Name
 
                         ' Map game name in Column B to its level
-                        gameName = CStr(case_copy.Cells(i, 2).Value)
+                        gameName = CStr(labels.Cells(i, 2).Value)
                         If Len(gameName) > 0 Then
                             If Not gameToLevel.Exists(gameName) Then
                                 gameToLevel.Add gameName, lvl
@@ -1442,13 +1700,12 @@ Private Sub create_all_games_worksheet()
                 End If
             End If
         End If
-    Next i
+      Next i
+    Next q
 
     ' -------------------------------------------------------------------------
     ' Write the answer formula into AG Column D using precomputed row spans
     ' -------------------------------------------------------------------------
-    caseName = case_worksheet.Name
-
     For r = 1 To lastRowAG
         gameName = CStr(wsAG.Cells(r, 1).Value) ' AG Column A = game name
 
@@ -1459,6 +1716,7 @@ Private Sub create_all_games_worksheet()
 
             If topRow > 0 And botRow >= topRow Then
                 ' D(r): answer lookup limited to Case!B[topRow:botRow] ? Case!E[topRow:botRow]
+                caseName = Replace(sheetByLevel(lvl), "'", "''")
                 f = "=LET(ans," & _
                     "XLOOKUP(A" & r & "," & _
                     "'" & caseName & "'!B$" & topRow & ":B$" & botRow & "," & _
@@ -1499,6 +1757,37 @@ ErrorHandler:
 
 End Sub
 
+' A copy of a labelled sheet cut down to its game rows, as values, with the game number
+' in column A. It stands right after the labelled sheet, which is visible: after the
+' last tab would go wrong when that tab is hidden (Answers, in a Hidden Feedback file).
+Private Function games_only(ByVal labels As Worksheet) As Worksheet
+    Dim ws As Worksheet, last_row As Long, r As Long
+    labels.Copy After:=labels
+    Set ws = attempt_workbook.Sheets(labels.Index + 1)
+
+    ' Values in place of formulas: Axel the Elf numbers its games =B57+1, which turns
+    ' into #REF! once the rows between the levels are deleted.
+    ws.UsedRange.Copy
+    ws.UsedRange.PasteSpecial Paste:=xlPasteValues
+    Application.CutCopyMode = False
+
+    ' Keep only rows whose classification (col A) is a "... Level Question"; delete
+    ' every other (non-game) row. Deterministic bottom-up loop rather than an
+    ' AutoFilter + SpecialCells(xlCellTypeVisible).Delete, which could silently no-op
+    ' on some cases (a fragmented visible range or filter state carried over on the
+    ' copied sheet under On Error Resume Next) and leave non-game rows in AG.
+    last_row = ws.Cells(ws.Rows.count, 1).End(xlUp).Row
+    For r = last_row To 1 Step -1
+        If InStr(1, CStr(ws.Cells(r, 1).Value), "Level Question", vbTextCompare) = 0 Then ws.Rows(r).Delete
+    Next r
+
+    ws.Columns(1).Delete                    ' the labels: column A now holds the game name
+    On Error Resume Next
+    ws.Pictures.Delete
+    On Error GoTo 0
+    Set games_only = ws
+End Function
+
 ' === Hints: the author's hints with my answers checked against them ============
 Private Sub create_hints_sheet()
     On Error GoTo ErrorHandler
@@ -1515,18 +1804,18 @@ Private Sub create_hints_sheet()
         safe_last_row = 1000
     End If
     
-    ' Delete old Hints sheet if it exists
+    ' Delete old Hints sheet if it exists. own_name keeps clear of a Hints sheet the case has.
     On Error Resume Next
-    attempt_workbook.Worksheets("Hints").Delete
+    attempt_workbook.Worksheets(own_name("Hints")).Delete
     On Error GoTo ErrorHandler
     
     ' Add new sheet at the end
     Set wsHints = attempt_workbook.Worksheets.Add(After:=attempt_workbook.Sheets(attempt_workbook.Sheets.count))
-    wsHints.Name = "Hints"
+    wsHints.Name = own_name("Hints")
     
     ' Match AG tab color
     On Error Resume Next
-    Set wsAG = attempt_workbook.Worksheets("AG")
+    Set wsAG = attempt_workbook.Worksheets(own_name("AG"))
     If Not wsAG Is Nothing Then
         wsHints.Tab.Color = wsAG.Tab.Color
     End If
@@ -1638,8 +1927,8 @@ Public Sub LogError(errNum As Long, errDesc As String, procedureName As String)
     ' Use SheetExists for the lookup so we don't rely on exception-based
     ' control flow (and so the debugger's "Break on All Errors" setting
     ' can't trip on a missing sheet).
-    If SheetExists(ThisWorkbook, "ErrorLog") Then
-        Set logSheet = ThisWorkbook.Sheets("ErrorLog")
+    If SheetExists(ThisWorkbook, own_name("ErrorLog")) Then
+        Set logSheet = ThisWorkbook.Sheets(own_name("ErrorLog"))
     End If
 
     ' From here on, guard with a real handler. The previous version left
@@ -1651,7 +1940,7 @@ Public Sub LogError(errNum As Long, errDesc As String, procedureName As String)
     If logSheet Is Nothing Then
         Set logSheet = ThisWorkbook.Sheets.Add( _
             After:=ThisWorkbook.Sheets(ThisWorkbook.Sheets.count))
-        logSheet.Name = "ErrorLog"
+        logSheet.Name = own_name("ErrorLog")
         logSheet.Range("A1:D1").Value = Array("Timestamp", "Procedure", "Error Number", "Description")
         logSheet.Range("A1:D1").Font.Bold = True
     End If
@@ -1785,9 +2074,9 @@ End Function
 
 ' === IsNamedBonusRow ===
 ' A short text in B, a number above 0 in D and nothing in E.
-Public Function IsNamedBonusRow(ByVal r As Long) As Boolean
+Public Function IsNamedBonusRow(ByVal labels As Worksheet, ByVal r As Long) As Boolean
     Dim b As Variant, d As Variant, e As Variant
-    b = case_copy.Cells(r, 2).Value: d = case_copy.Cells(r, 4).Value: e = case_copy.Cells(r, 5).Value
+    b = labels.Cells(r, 2).Value: d = labels.Cells(r, 4).Value: e = labels.Cells(r, 5).Value
     If IsError(b) Or IsError(d) Or IsError(e) Or IsEmpty(d) Then Exit Function
     If Len(Trim$(CStr(b))) = 0 Or Len(CStr(b)) > 40 Or IsNumeric(b) Then Exit Function
     If Not IsNumeric(d) Or Len(Trim$(CStr(e))) > 0 Then Exit Function
@@ -1986,8 +2275,7 @@ failed:
     ' swallow: backups are best-effort
 End Sub
 
-Private Function MakeCaseCopy(attempt_workbook As Workbook, case_worksheet As Worksheet) As Worksheet
-    Const TARGET_NAME As String = "case copy"
+Private Function MakeCaseCopy(attempt_workbook As Workbook, case_worksheet As Worksheet, ByVal TARGET_NAME As String) As Worksheet
     Dim alerts_prev As Boolean
     Dim new_ws As Worksheet
     Dim k As Long
@@ -2103,8 +2391,13 @@ Private Function MakeCaseCopy(attempt_workbook As Workbook, case_worksheet As Wo
 End Function
 
 Private Sub zoom_solving_sheets()
-    Dim nm As Variant
-    For Each nm In Array("Case", "AG", "Hints")
+    Dim names As New Collection, nm As Variant, ws As Variant
+    names.Add "Case": names.Add own_name("AG"): names.Add own_name("Hints")
+    If split_case Then
+        For Each ws In level_sheets: names.Add ws.Name: Next ws
+        If Not bonus_worksheet Is Nothing Then names.Add bonus_worksheet.Name
+    End If
+    For Each nm In names
         If SheetExists(attempt_workbook, CStr(nm)) Then
             attempt_workbook.Worksheets(CStr(nm)).Activate
             ActiveWindow.Zoom = 130
@@ -2113,8 +2406,18 @@ Private Sub zoom_solving_sheets()
     Next nm
 End Sub
 
-' The working copy of the Case sheet that carries the row labels.
+' The working copies that carry the row labels: of the Case sheet, and of each sheet with
+' questions when the levels are on sheets of their own.
 Private Sub delete_case_copy()
-    If SheetExists(attempt_workbook, "case copy") Then attempt_workbook.Worksheets("case copy").Delete
+    Dim copy As Variant
+    On Error Resume Next
+    If Not gLabelCopies Is Nothing Then
+        For Each copy In gLabelCopies
+            copy.Delete
+        Next copy
+    End If
+    Set gLabelCopies = Nothing
+    Set label_sheets = Nothing
+    Set bonus_labels = Nothing
     Set case_copy = Nothing
 End Sub

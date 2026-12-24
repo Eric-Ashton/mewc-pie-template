@@ -1,7 +1,7 @@
 Attribute VB_Name = "level_cells"
 '==============================================================================
-' level_cells  -  writes the Python on the Case sheet, from the row labels that
-' classify_rows put in column A of the "case copy" sheet.
+' level_cells  -  writes the Python on the sheets with the questions, from the row
+' labels that classify_rows put in column A of each sheet's "case copy".
 '
 '   record_levels       Where each level's header, examples, games and inputs are.
 '   write_setup_cell    The yellow cell above Level 1.
@@ -9,11 +9,17 @@ Attribute VB_Name = "level_cells"
 '   write_bonus_block   The bonuses again below the last level, each with its own cell.
 '   cut_score_ranges    Stops the Current Score counting the bonuses twice.
 '   argument_name       A Python name from a column header.
+'
+' The levels are on the Case sheet, or each on a sheet of its own (split_case). Every
+' level knows its sheet, so the rest reads the same for both layouts.
 '==============================================================================
 Option Explicit
 Option Private Module
 
 Private Type LevelRows
+    sheet As Worksheet      ' where the level is
+    labels As Worksheet     ' the copy of that sheet with the row labels
+    last_col As Long        ' the last column in use on that sheet
     header_row As Long
     first_example As Long
     last_example As Long
@@ -30,6 +36,9 @@ Private Const FIRST_INPUT_COL As Long = 7       ' G
 Private Const WIDEST_GAP As Long = 2            ' a wider gap means notes or hidden answers
 Private Const MOST_NAMED_INPUTS As Long = 3     ' more inputs than this arrive as one row
 Private Const LONGEST_NAME As Long = 15
+Private Const SETUP_HEADING As String = "#Setup"
+Private Const SOLVE_HEADING As String = "#Solve"
+Private Const NOT_ROUNDED As String = " (unrounded)"   ' the example shows what the function returns
 
 ' Header words that cannot be a Python name as they stand, or read badly as one.
 Private Const SWAPS As String = "|from=source|to=target|time=clock|row=row_n|column=col_n|range=area|type=kind|" & _
@@ -47,30 +56,39 @@ Private Const SMALL_WORDS As String = "|the|a|an|of|in|on|at|by|for|from|to|per|
 ' === Where everything is ======================================================
 
 Public Sub record_levels()
-    Dim labels As Variant, r As Long, n As Long, label As String
+    Dim labels As Variant, r As Long, n As Long, label As String, q As Long, last_row As Long, copy As Worksheet
     On Error GoTo ErrorHandler
     If number_of_levels = 0 Then Err.Raise vbObjectError + 530, , "classify_rows found no levels."
     ReDim levels(1 To number_of_levels)
-    labels = case_copy.Range("A1:A" & last_row_case).Value
 
-    For r = 1 To last_row_case
-        label = CStr(labels(r, 1))
-        n = 0
-        If Left$(label, 6) = "Level " And label <> "Level Code" Then n = Val(Mid$(label, 7))
-        If n >= 1 And n <= number_of_levels Then
-            With levels(n)
-                If Right$(label, 7) = " Header" Then
-                    If .header_row = 0 Then .header_row = r
-                ElseIf Right$(label, 16) = "Example Question" Then
-                    If .first_example = 0 Then .first_example = r
-                    .last_example = r
-                ElseIf Right$(label, 14) = "Level Question" Then
-                    If .first_game = 0 Then .first_game = r
-                    .last_game = r
+    For q = 1 To label_sheets.Count
+        Set copy = label_sheets(q)
+        last_row = GetLastUsedRow(copy)
+        labels = copy.Range("A1:A" & last_row + 1).Value
+        For r = 1 To last_row
+            label = CStr(labels(r, 1))
+            n = 0
+            If Left$(label, 6) = "Level " And label <> "Level Code" Then n = Val(Mid$(label, 7))
+            If n >= 1 And n <= number_of_levels Then
+                If levels(n).sheet Is Nothing Then
+                    Set levels(n).sheet = level_sheets(q)
+                    Set levels(n).labels = copy
+                    levels(n).last_col = GetLastUsedCol(copy)
                 End If
-            End With
-        End If
-    Next r
+                With levels(n)
+                    If Right$(label, 7) = " Header" Then
+                        If .header_row = 0 Then .header_row = r
+                    ElseIf Right$(label, 16) = "Example Question" Then
+                        If .first_example = 0 Then .first_example = r
+                        .last_example = r
+                    ElseIf Right$(label, 14) = "Level Question" Then
+                        If .first_game = 0 Then .first_game = r
+                        .last_game = r
+                    End If
+                End With
+            End If
+        Next r
+    Next q
 
     For n = 1 To number_of_levels
         If levels(n).first_game > 0 Then Call find_input_columns(levels(n))
@@ -83,10 +101,10 @@ End Sub
 ' Input columns run from G across the level's game rows, up to a gap wider than two.
 Private Sub find_input_columns(ByRef lvl As LevelRows)
     Dim games As Variant, c As Long, r As Long, used As Boolean
-    ReDim lvl.cols(1 To last_col_case + 1)
-    If last_col_case >= FIRST_INPUT_COL Then
-        games = case_copy.Range(case_copy.Cells(lvl.first_game, 1), case_copy.Cells(lvl.last_game, last_col_case + 1)).Value
-        For c = FIRST_INPUT_COL To last_col_case
+    ReDim lvl.cols(1 To lvl.last_col + 1)
+    If lvl.last_col >= FIRST_INPUT_COL Then
+        games = lvl.labels.Range(lvl.labels.Cells(lvl.first_game, 1), lvl.labels.Cells(lvl.last_game, lvl.last_col + 1)).Value
+        For c = FIRST_INPUT_COL To lvl.last_col
             used = False
             For r = 1 To UBound(games, 1)
                 If IsError(games(r, c)) Then
@@ -119,6 +137,15 @@ Private Function last_game_row() As Long
     Next n
 End Function
 
+' The sheet with Level 1, and its copy with the row labels. The yellow cell goes there.
+Private Function first_sheet() As Worksheet
+    Set first_sheet = levels(1).sheet
+End Function
+
+Private Function first_labels() As Worksheet
+    Set first_labels = levels(1).labels
+End Function
+
 Private Function first_header_row() As Long
     first_header_row = levels(1).header_row
 End Function
@@ -129,7 +156,8 @@ End Function
 ' heading is the last short text between the bonuses and Level 1 that starts with "Quest"
 ' and has no number. Without one it is the first text under the bonuses, and without
 ' bonuses the text above the blank row over Level 1's title. block_code writes what goes
-' in the cell.
+' in the cell. With the levels on sheets of their own it is on Level 1's sheet, which is
+' the first of them to run.
 Public Sub write_setup_cell()
     Dim heading As Long, r As Long
     On Error GoTo ErrorHandler
@@ -144,29 +172,30 @@ Public Sub write_setup_cell()
     End If
     If r = 0 Then Err.Raise vbObjectError + 531, , "No blank row above Level 1 for the yellow cell."
     If r <> heading + 1 Then Call LogError(0, "The yellow cell is in B" & r & ": there is no blank row under a Questions heading.", "write_setup_cell")
-    Call write_setup_code(case_worksheet.Cells(r, 2))
+    Call write_setup_code(first_sheet().Cells(r, 2))
     Exit Sub
 ErrorHandler:
     Call LogError(Err.Number, Err.Description, "write_setup_cell")
 End Sub
 
 Private Function questions_heading() As Long
-    Dim r As Long, bonus_end As Long
+    Dim r As Long, bonus_end As Long, labels As Worksheet
+    Set labels = first_labels()
     For r = first_header_row() - 1 To 1 Step -1
-        If case_copy.Cells(r, 1).Value = "Bonus Question" Then bonus_end = r: Exit For
+        If labels.Cells(r, 1).Value = "Bonus Question" Then bonus_end = r: Exit For
     Next r
     For r = first_header_row() - 1 To bonus_end + 1 Step -1
-        If FoldText(Trim$(case_copy.Cells(r, 2).Text)) Like "quest*" And Len(Trim$(case_copy.Cells(r, 2).Text)) <= 12 And _
-            Not Trim$(case_copy.Cells(r, 2).Text) Like "*#*" Then questions_heading = r: Exit Function
+        If FoldText(Trim$(labels.Cells(r, 2).Text)) Like "quest*" And Len(Trim$(labels.Cells(r, 2).Text)) <= 12 And _
+            Not Trim$(labels.Cells(r, 2).Text) Like "*#*" Then questions_heading = r: Exit Function
     Next r
     If bonus_end > 0 Then
         For r = bonus_end + 1 To first_header_row() - 1
-            If Len(Trim$(case_copy.Cells(r, 2).Text)) > 0 Then questions_heading = r: Exit For
+            If Len(Trim$(labels.Cells(r, 2).Text)) > 0 Then questions_heading = r: Exit For
         Next r
         Exit Function
     End If
     For r = first_header_row() - 1 To 3 Step -1     ' "Level 1", "Mission 1"
-        If Trim$(case_copy.Cells(r, 2).Text) Like "* 1" And Len(Trim$(case_copy.Cells(r, 2).Text)) <= 20 And is_free_row(r - 1) Then questions_heading = r - 2: Exit Function
+        If Trim$(labels.Cells(r, 2).Text) Like "* 1" And Len(Trim$(labels.Cells(r, 2).Text)) <= 20 And is_free_row(r - 1) Then questions_heading = r - 2: Exit Function
     Next r
     For r = first_header_row() - 1 To 2 Step -1
         If is_free_row(r) Then questions_heading = r - 1: Exit Function
@@ -174,7 +203,7 @@ Private Function questions_heading() As Long
 End Function
 
 Private Function is_free_row(ByVal r As Long) As Boolean
-    is_free_row = Len(Trim$(case_copy.Cells(r, 2).Text)) = 0 And Not case_worksheet.Cells(r, 2).MergeCells
+    is_free_row = Len(Trim$(first_labels().Cells(r, 2).Text)) = 0 And Not first_sheet().Cells(r, 2).MergeCells
 End Function
 
 ' === What find_blocks and block_code ask about the levels ======================
@@ -187,18 +216,27 @@ Public Function level_box(ByVal n As Long) As Box
     End With
 End Function
 
-' Whose instructions a row of the Case sheet belongs to: n for Level n, -1 above the
-' Questions heading, 0 below the last level.
-Public Function level_at(ByVal r As Long) As Long
+' Whose instructions a row of a sheet with questions belongs to: n for Level n, -1 above
+' the Questions heading, 0 below the last level. With the levels on sheets of their own,
+' the Case sheet is all introduction and a level's sheet is the level's down to its last game.
+Public Function level_at(ByVal sheet_name As String, ByVal r As Long) As Long
     Dim n As Long
-    If r <= questions_heading() Then level_at = -1: Exit Function
+    If split_case Then
+        If sheet_name = case_worksheet.Name Then level_at = -1: Exit Function
+    ElseIf r <= questions_heading() Then
+        level_at = -1: Exit Function
+    End If
     For n = 1 To number_of_levels
-        If r <= levels(n).last_game Then level_at = n: Exit Function
+        If level_sheet_name(n) = sheet_name And r <= levels(n).last_game Then level_at = n: Exit Function
     Next n
 End Function
 
 Public Function level_cell(ByVal n As Long) As String
     If levels(n).first_game > 0 Then level_cell = "E" & levels(n).first_game
+End Function
+
+Public Function level_sheet_name(ByVal n As Long) As String
+    If Not levels(n).sheet Is Nothing Then level_sheet_name = levels(n).sheet.Name
 End Function
 
 ' Every argument name in use, as "|driver|team|". A level cell sets these as variables,
@@ -236,9 +274,10 @@ Public Sub write_level_cells()
             Call LogError(0, "Level " & n & " has no game rows, so it has no Python cell.", "write_level_cells")
         Else
             ' The answers spill down the column, and anything in the way blocks them
-            Set answers = case_worksheet.Range("E" & levels(n).first_game & ":E" & levels(n).last_game)
+            Set answers = levels(n).sheet.Range("E" & levels(n).first_game & ":E" & levels(n).last_game)
             If Application.WorksheetFunction.CountA(answers) > 0 Then
-                Call LogError(0, "Cleared what was in " & answers.Address(False, False) & " to make room for Level " & n & ".", "write_level_cells")
+                Call LogError(0, "Cleared what was in " & IIf(split_case, levels(n).sheet.Name & "!", "") & answers.Address(False, False) & _
+                              " to make room for Level " & n & ".", "write_level_cells")
                 answers.ClearContents
             End If
             write_python_cell answers.Cells(1, 1), level_code(n)
@@ -251,50 +290,81 @@ ErrorHandler:
 End Sub
 
 Private Function level_code(ByVal n As Long) As String
-    Dim lvl As LevelRows, names() As String, i As Long, width As Long
+    Dim lvl As LevelRows, names() As String, i As Long, k As Long, width As Long, named As Boolean
     Dim fn As String, code As String, args As String, letters As String, each_game As String
-    Dim example As Long, example_end As Long, reads As String, label As String
+    Dim shown() As Long, count As Long, r As Long, label As String
 
     lvl = levels(n)
     fn = "l" & n
-    example = IIf(lvl.first_example > 0, lvl.first_example, lvl.first_game)
-    example_end = IIf(lvl.first_example > 0, lvl.last_example, lvl.first_game)
-    label = IIf(lvl.first_example > 0, "Example", "Game")
-
     width = IIf(lvl.whole_block, lvl.cols(lvl.col_count) - lvl.cols(1) + 1, lvl.col_count)
-    If name_inputs(lvl, width, names) Then
+    named = name_inputs(lvl, width, names)
+    If named Then
         For i = 1 To width
-            reads = reads & names(i) & " = xl(""" & absolute_ref(column_letter(lvl.cols(i)) & example) & """)" & vbLf
             args = args & IIf(i > 1, ", ", "") & names(i)
             letters = letters & IIf(i > 1, ",", "") & Mid$("xyz", i, 1)
         Next i
-        each_game = fn & "(" & letters & ") for " & letters & " in "
+        each_game = "xround(" & fn & "(" & letters & ")) for " & letters & " in "
     Else
-        reads = reads & "row = xl(""" & absolute_ref(input_range(lvl, example, example)) & """).values[0]" & vbLf
         args = "row"
         width = 0           ' one argument, but read as rows
-        each_game = fn & "(x) for x in "
+        each_game = "xround(" & fn & "(x)) for x in "
     End If
 
-    ' The function first, then the example, then the games. A debug copy leaves out
-    ' everything under OTHER_GAMES, so that heading must stay as it is.
-    code = "#Level " & n & vbLf & inline_code(n) & _
-           "@xrun" & vbLf & "def " & fn & "(" & args & "):" & vbLf & "    return " & vbLf & vbLf
-    If example_end > example Then
-        code = code & "#" & label & "s" & vbLf & reads & _
-               "examples" & n & " = " & inputs_read(lvl, width, example, example_end) & vbLf & _
-               "print(f""" & label & " Answers: {[" & each_game & "examples" & n & "]}"")" & vbLf
-    Else
-        code = code & "#" & label & "1" & vbLf & reads & _
-               "print(f""" & label & "1 Answer: {" & fn & "(" & args & ")}"")" & vbLf
-    End If
+    ' Any tables of the level's own, the function, one section for each example and then
+    ' the games. A debug copy leaves out everything under OTHER_GAMES, so that heading
+    ' must stay as it is.
+    code = "#Level " & n & vbLf & SETUP_HEADING & vbLf & inline_code(n) & vbLf & _
+           SOLVE_HEADING & vbLf & "@xrun" & vbLf & "def " & fn & "(" & args & "):" & vbLf & "    return " & vbLf & vbLf
 
-    each_game = Replace(each_game, fn & "(", "xround(" & fn & "(", 1, 1)
-    each_game = Replace(each_game, ") for ", ")) for ", 1, 1)
-    level_code = code & vbLf & OTHER_GAMES & vbLf & _
+    count = example_rows(lvl, shown)
+    For k = 1 To count
+        r = shown(k)
+        If lvl.first_example = 0 Then
+            label = "Game" & game_number(lvl, r)             ' no example row: the first game stands in
+        Else
+            label = "Example" & n & IIf(count > 1, example_letter(k), "")
+        End If
+        code = code & "#" & label & NOT_ROUNDED & vbLf
+        If named Then
+            For i = 1 To width
+                code = code & names(i) & " = xl(""" & absolute_ref(column_letter(lvl.cols(i)) & r) & """)" & vbLf
+            Next i
+        Else
+            code = code & "row = xl(""" & absolute_ref(input_range(lvl, r, r)) & """).values[0]" & vbLf
+        End If
+        code = code & "print(f""" & label & " Answer: {" & fn & "(" & args & ")}"")" & vbLf & vbLf
+    Next k
+
+    level_code = code & OTHER_GAMES & vbLf & _
         "games" & n & " = " & inputs_read(lvl, width, lvl.first_game, lvl.last_game) & vbLf & _
         "ans" & n & " = [" & each_game & "games" & n & "]" & vbLf & _
         "ans" & n
+End Function
+
+' The rows shown as examples: the level's example rows, or its first game row when it has none.
+Private Function example_rows(ByRef lvl As LevelRows, ByRef rows() As Long) As Long
+    Dim r As Long, n As Long
+    ReDim rows(1 To lvl.last_example - lvl.first_example + 1)
+    If lvl.first_example = 0 Then
+        rows(1) = lvl.first_game
+        example_rows = 1
+        Exit Function
+    End If
+    For r = lvl.first_example To lvl.last_example
+        If Right$(CStr(lvl.labels.Cells(r, 1).Value), 16) = "Example Question" Then n = n + 1: rows(n) = r
+    Next r
+    example_rows = n
+End Function
+
+' a, b, c for the examples of one level; past z they are numbered.
+Private Function example_letter(ByVal k As Long) As String
+    If k <= 26 Then example_letter = Chr$(96 + k) Else example_letter = "_" & k
+End Function
+
+' The game's own number from column B, or 1 when that is not a short number.
+Private Function game_number(ByRef lvl As LevelRows, ByVal r As Long) As String
+    game_number = Trim$(lvl.labels.Cells(r, 2).Text)
+    If Len(game_number) = 0 Or Len(game_number) > 4 Or game_number Like "*[!0-9]*" Then game_number = "1"
 End Function
 
 ' One name per input column. False when the level takes a single row argument
@@ -304,7 +374,7 @@ Private Function name_inputs(ByRef lvl As LevelRows, ByVal width As Long, ByRef 
     If width > MOST_NAMED_INPUTS Or width <> lvl.col_count Then Exit Function
     ReDim names(1 To width)
     For i = 1 To width
-        names(i) = argument_name(case_copy.Cells(lvl.header_row, lvl.cols(i)).Text)
+        names(i) = argument_name(lvl.labels.Cells(lvl.header_row, lvl.cols(i)).Text)
         If Len(names(i)) = 0 Then Exit Function
     Next i
     For i = 1 To width                      ' City, City becomes city, city2
@@ -371,7 +441,7 @@ Public Function argument_name(ByVal header As String) As String
     If used = 0 And count > 0 Then name = words(count)  ' "From" and "To" on their own
     If used <= 1 Then name = swap_word(name, SWAPS)
     If name Like "#*" Then Exit Function                ' 365 or 4x4
-    If in_list(name, NOT_NAMES) Or name Like "l#" Or name Like "games#" Or name Like "ans#" Or name Like "examples#" Then name = name & "_in"
+    If in_list(name, NOT_NAMES) Or name Like "l#" Or name Like "games#" Or name Like "ans#" Then name = name & "_in"
     argument_name = name
 End Function
 
@@ -416,13 +486,19 @@ End Function
 ' Python cells run top to bottom, so a bonus coded above Level 1 could not use
 ' anything the levels define. The bonus table is copied below the last level, each
 ' answer up there becomes a link to the copy, and the copy shows the checks.
+' With the levels on sheets of their own nothing is copied: the bonuses get their cells
+' where they stand, and order_worksheets puts their sheet after the last level's.
 Public Sub write_bonus_block()
     Dim r As Long, first_row As Long, last_row As Long, header As Long, title As Long
     Dim last_col As Long, below As Long, shift As Long, shp As Shape, ws As Worksheet
     On Error GoTo ErrorHandler
+    If split_case Then
+        Call write_bonus_cells
+        Exit Sub
+    End If
     Set ws = case_worksheet
     For r = 1 To first_header_row() - 1
-        If is_bonus_row(r) Then
+        If is_bonus_row(case_copy, r) Then
             If first_row = 0 Then first_row = r
             last_row = r
         End If
@@ -456,7 +532,7 @@ Public Sub write_bonus_block()
     Call copy_rows(header, last_row, below + 4, last_col)
 
     For r = first_row To last_row
-        If is_bonus_row(r) Then
+        If is_bonus_row(case_copy, r) Then
             ws.Cells(r + shift, 5).ClearContents
             write_python_cell ws.Cells(r + shift, 5), "#" & Trim$(ws.Cells(r, 2).Text)
             ws.Cells(r, 5).Formula = "=E" & (r + shift)
@@ -471,6 +547,23 @@ ErrorHandler:
     Call LogError(Err.Number, Err.Description, "write_bonus_block")
 End Sub
 
+' One cell for each bonus on the bonus sheet, in its answer cell.
+Private Sub write_bonus_cells()
+    Dim r As Long, n As Long
+    If bonus_worksheet Is Nothing Then
+        Call LogError(0, "No sheet with Bonus or Trivia rows.", "write_bonus_block")
+        Exit Sub
+    End If
+    For r = 1 To GetLastUsedRow(bonus_labels)
+        If is_bonus_row(bonus_labels, r) Then
+            bonus_worksheet.Cells(r, 5).ClearContents
+            write_python_cell bonus_worksheet.Cells(r, 5), "#" & Trim$(bonus_labels.Cells(r, 2).Text)
+            n = n + 1
+        End If
+    Next r
+    If n = 0 Then Call LogError(0, "No Bonus or Trivia rows on " & bonus_worksheet.Name & ".", "write_bonus_block")
+End Sub
+
 Private Sub copy_rows(ByVal first_row As Long, ByVal last_row As Long, ByVal to_row As Long, ByVal last_col As Long)
     Dim r As Long
     With case_worksheet
@@ -482,14 +575,14 @@ Private Sub copy_rows(ByVal first_row As Long, ByVal last_row As Long, ByVal to_
 End Sub
 
 ' "Bonus A", "Bonus 1" or "Trivia 3", with points in D, or a bonus with a name of its own.
-Private Function is_bonus_row(ByVal r As Long) As Boolean
+Private Function is_bonus_row(ByVal labels As Worksheet, ByVal r As Long) As Boolean
     Dim label As String
-    If case_copy.Cells(r, 1).Value <> "Bonus Question" Then Exit Function
-    label = Trim$(case_copy.Cells(r, 2).Text)
+    If labels.Cells(r, 1).Value <> "Bonus Question" Then Exit Function
+    label = Trim$(labels.Cells(r, 2).Text)
     If has_bonus_word(label) Then
         is_bonus_row = Len(label) <= 20 And label Like "* *"
     Else
-        is_bonus_row = IsNamedBonusRow(r)
+        is_bonus_row = IsNamedBonusRow(labels, r)
     End If
 End Function
 
@@ -502,10 +595,12 @@ End Function
 
 ' The score adds the points in D where the check in F is 1. A range that names whole
 ' columns, or runs past the last game, would count the bonus copy a second time.
+' With the levels on sheets of their own there is no copy, and nothing to cut.
 Public Sub cut_score_ranges()
     Dim cell As Range, formulas As Range, finder As Object, found As Object, k As Long
     Dim old_text As String, new_text As String, last_row As Long
     On Error GoTo ErrorHandler
+    If split_case Then Exit Sub
     last_row = last_game_row()
     Set finder = CreateObject("VBScript.RegExp")
     finder.Global = True

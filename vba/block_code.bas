@@ -293,14 +293,23 @@ Public Function address_of(ByVal r0 As Long, ByVal c0 As Long, ByVal r1 As Long,
     address_of = column_name(c0) & r0 & ":" & column_name(c1) & r1
 End Function
 
-' A range as xl() wants it, in double quotes and absolute. The case sheet needs no sheet name.
+' A range as xl() wants it, in double quotes and absolute. The sheet the code is written
+' on needs no sheet name.
 Private Function xl_range(ByVal sheet As Long, ByVal address As String, Optional ByVal copied As Long = 0) As String
     xl_range = """" & Replace(sheet_prefix(sheet, copied), """", "\""") & absolute_ref(address) & """"
 End Function
 
+' What stands on the Case sheet is loaded on the Case sheet. With the levels on sheets
+' of their own, a table on a level's sheet is loaded in that level's cell, and the Case
+' sheet is read from the yellow cell on Level 1's sheet, so it needs its name.
+Private Function is_home(ByVal sheet As Long) As Boolean
+    If Not grids(sheet).on_case Then Exit Function
+    is_home = Not split_case Or grids(sheet).title <> case_worksheet.name
+End Function
+
 Private Function sheet_prefix(ByVal sheet As Long, ByVal copied As Long) As String
     Dim name As String, quoted As Boolean
-    If grids(sheet).on_case Then Exit Function
+    If is_home(sheet) Then Exit Function
     name = copy_of(sheet, copied)
     quoted = name Like "*[!A-Za-z0-9_]*" Or name Like "#*" Or name Like "[A-Za-z]#*" Or name Like "[A-Za-z][A-Za-z]#*" _
              Or name Like "[A-Za-z][A-Za-z][A-Za-z]#*" Or name Like "[RrCc]"
@@ -616,7 +625,7 @@ Public Function inline_code(ByVal level As Long) As String
         If blocks(order(k)).level = level And is_loaded(blocks(order(k))) Then
             inline_code = inline_code & load_code(order(k)) & vbLf
             If Len(fill_code(order(k))) > 0 Then inline_code = inline_code & fill_code(order(k)) & vbLf
-            blocks(order(k)).loaded_in = case_worksheet.name & "!" & level_cell(level)
+            blocks(order(k)).loaded_in = level_sheet_name(level) & "!" & level_cell(level)
         End If
     Next k
 End Function
@@ -626,17 +635,17 @@ End Function
 Public Sub write_blocks_sheet()
     Dim ws As Worksheet, rows() As Variant, n As Long, k As Long, b As Box, widths As Variant
     On Error GoTo ErrorHandler
-    If SheetExists(attempt_workbook, "_blocks") Then attempt_workbook.Worksheets("_blocks").Delete
+    If SheetExists(attempt_workbook, own_name("_blocks")) Then attempt_workbook.Worksheets(own_name("_blocks")).Delete
     Set ws = attempt_workbook.Worksheets.Add(After:=attempt_workbook.Sheets(attempt_workbook.Sheets.count))
-    ws.name = "_blocks"
+    ws.name = own_name("_blocks")
     ReDim rows(0 To number_of_levels + order_count, 1 To 9)
     Call put_row(rows, 0, "Sheet", "Range", "Type", "Scope", "Name", "Loaded in", "Attributes", "Name from", "Confidence")
     For k = 1 To number_of_levels
         b = level_box(k)
         If b.r0 > 0 And b.c1 > 0 Then
             n = n + 1
-            Call put_row(rows, n, case_worksheet.name, address_of(b.r0, b.c0, b.r1, b.c1), "Level table", "Level " & k, "", _
-                         case_worksheet.name & "!" & level_cell(k), level_note(k), "input headers", "ok")
+            Call put_row(rows, n, level_sheet_name(k), address_of(b.r0, b.c0, b.r1, b.c1), "Level table", "Level " & k, "", _
+                         level_sheet_name(k) & "!" & level_cell(k), level_note(k), "input headers", "ok")
         End If
     Next k
     For k = 1 To order_count
