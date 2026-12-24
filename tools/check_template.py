@@ -1,5 +1,5 @@
-"""Check a built template before it is shared: it holds only the Prep sheet, the VBA and the kit of
-this repo, and nothing private or left over from the workbook it was built from.
+"""Check a built template before it is shared: it holds only the Prep sheet, the hidden number sheet, the
+VBA and the kit of this repo, and nothing private or left over from the workbook it was built from.
 
     py -m pip install oletools
     py tools/check_template.py "template/MEWC PiE Template.xlsm"
@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parent.parent
 AUTHOR = "Eric Ashton"
 PARTS = re.compile(r"\[Content_Types\]\.xml|_rels/.*|docProps/(app|core)\.xml|xl/(_rels/.*|calcChain\.xml|ctrlProps/.*|"
                    r"drawings/.*|metadata\.xml|python\.xml|richData/.*|sharedStrings\.xml|styles\.xml|theme/.*|"
-                   r"vbaProject\.bin|workbook\.xml|worksheets/sheet1\.xml|worksheets/_rels/.*)")
+                   r"vbaProject\.bin|workbook\.xml|worksheets/sheet[12]\.xml|worksheets/_rels/.*)")
 
 
 def plain(text):
@@ -31,6 +31,18 @@ def private_words():
     words = {"Users\\", "Users/", "OneDrive\\", "MSIP_Label", getpass.getuser(), platform.node()}
     mail = subprocess.run(["git", "config", "--get-all", "user.email"], capture_output=True, text=True, cwd=REPO).stdout
     return {word for word in words | set(mail.split()) if len(word) > 3}
+
+
+def nums_problems(path):
+    """The number sheet against the words made here in Python."""
+    import openpyxl
+    import nums_reference
+    have = [tuple(row) for row in openpyxl.load_workbook(path, read_only=True)["_nums"].iter_rows(values_only=True)]
+    want = nums_reference.rows()
+    if len(have) != len(want) or any(len(row) != 5 for row in have):
+        return [f"_nums has {len(have)} rows, not {len(want)} rows of 5"]
+    wrong = [f"_nums row {k + 1}: {have[k]}, not {want[k]}" for k in range(len(want)) if have[k] != want[k]]
+    return wrong[:5] + ([f"and {len(wrong) - 5} more rows of _nums"] if len(wrong) > 5 else [])
 
 
 def problems(path):
@@ -47,8 +59,12 @@ def problems(path):
             found.append(f"{tag} is {name[1]}")
 
     sheets = re.findall(r'<sheet [^>]*?name="([^"]*)"', text["xl/workbook.xml"])
-    if sheets != ["Prep"]:
+    if sheets != ["Prep", "_nums"]:
         found.append(f"sheets: {sheets}")
+    elif not re.search(r'<sheet [^>]*?name="_nums"[^>]*?state="hidden"', text["xl/workbook.xml"]):
+        found.append("the sheet _nums is not hidden")
+    else:
+        found += nums_problems(path)
     if 'filterPrivacy="1"' in text["xl/workbook.xml"]:
         found.append("Excel will warn about privacy at every save")
     if "externalReference" in text["xl/workbook.xml"]:
@@ -89,5 +105,5 @@ if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "template" / "MEWC PiE Template.xlsm"
     listed = problems(target)
     print("\n".join(listed) or f"{target.name}: ok, {len(list((REPO / 'vba').glob('*.bas')))} modules and "
-          f"{len(list((REPO / 'kit').glob('*.py')))} kit cells as in the repo, nothing private found")
+          f"{len(list((REPO / 'kit').glob('*.py')))} kit cells as in the repo, 10,000 numbers right, nothing private found")
     sys.exit(bool(listed))

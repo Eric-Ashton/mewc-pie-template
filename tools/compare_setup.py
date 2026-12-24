@@ -50,8 +50,23 @@ def python_cells(path):
     return found
 
 
+def old_layout(code):
+    """A level cell of v0.4 on (function, example, games) in the order the practice templates have: example cells, function, print, games."""
+    found = re.match(r"(?s)(#Level \d+\n)(.*?)(@xrun\ndef l\d\(.*?\):\n    return ?\n)\n#(?:Example|Game)s?1?\n(.*?)\n#Other Games\n(.*)$", code)
+    if not found:
+        return code
+    head, inline, function, example, games = found.groups()
+    example = re.sub(r'print\(f"\w+ Answer: \{(.*)\}"\)', r"print(\1)", example)
+    example = re.sub(r'examples\d = (.*)\nprint\(f"\w+ Answers: \{\[(.*) in examples\d\]\}"\)', r"print([\2 in \1])", example)
+    lines = example.strip("\n").split("\n")
+    reads = "".join(line + "\n" for line in lines if not line.startswith("print("))
+    shown = "".join(line + "\n" for line in lines if line.startswith("print("))
+    return head + inline + reads + "\n" + function + shown + "\n" + games
+
+
 def level_parts(code):
     """What must match (example cells, everything after the function) and the argument names."""
+    code = old_layout(code)
     inputs = re.findall(r'^\w+ = xl\(("[A-Z]+\d+(?::[A-Z]+\d+)?")\)(?:\.values\[0\])?$', code.split("@xrun")[0], re.M)
     names = re.search(r"def l\d\((.*)\)", code)[1]
     rest = re.sub(r"(?s).*?def l\d\(.*?\):\n    return ?\n", "", code)

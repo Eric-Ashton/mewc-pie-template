@@ -118,7 +118,7 @@ End Function
 
 Private Function build_copy(ByVal code As String, ByVal home As String, ByVal short_form As Boolean) As String
     Dim t As Long, line_end As Long, indent As String, inside As Boolean, inside_width As Long
-    Dim level_only As Boolean, dropped As String, text As String
+    Dim level_only As Boolean, dropped As String, text As String, games_off As Boolean
 
     source = Replace(code, vbCrLf, vbLf)
     Do While Right$(source, 1) = vbLf
@@ -145,8 +145,15 @@ Private Function build_copy(ByVal code As String, ByVal home As String, ByVal sh
                 inside = True
                 inside_width = Len(indent)
             End If
+            If tokens(t).kind = IS_COMMENT And Len(indent) = 0 Then
+                If LCase$(Replace(tokens(t).txt, " ", "")) = LCase$(Replace(OTHER_GAMES, " ", "")) Then games_off = True
+            End If
             If inside And tokens(t).kind <> IS_COMMENT Then
                 write_statements t, line_end - 1, indent
+            ElseIf games_off And tokens(t).kind <> IS_COMMENT Then
+                ' the part of a level cell that plays the games: a debug copy shows the example only
+                text = source_text(tokens(t).first, tokens(line_end).first - 1, "")
+                result = result & STEP_IN & "# " & indent & Replace(text, vbLf, vbLf & STEP_IN & "# ") & vbLf
             ElseIf Len(indent) = 0 And plays_all_games(t, line_end - 1, level_only, dropped) Then
                 text = source_text(tokens(t).first, tokens(line_end).first - 1, "")
                 result = result & STEP_IN & "# " & Replace(text, vbLf, vbLf & STEP_IN & "# ") & vbLf

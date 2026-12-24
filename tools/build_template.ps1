@@ -76,7 +76,7 @@ try {
     $excel.Calculation = -4105                          # it opens in automatic
     $book.Save()
     $book.Close($false)
-    $report -split "`n" | Where-Object { $_ -match '^(VBA|Kit):' }
+    $report -split "`n" | Where-Object { $_ -match '^(VBA|Kit|Numbers):' }
     "Built $Out"
 }
 finally {

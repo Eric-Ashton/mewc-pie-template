@@ -4,9 +4,7 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 
 > **Note: This template does not use AI - while AI helps prepare the template ahead of time, during the competition itself there are no AI API calls nor any other use of AI models.**
 >
-> One macro is the exception, and only if you run it: `create_eng_card_sheet` gets its English number words from Excel's `TRANSLATE` function, which asks Microsoft's translation service (AI-4). Setup and everything else stay offline.
->
-> The requirements behind this are AI-1 to AI-4, under [No AI](#no-ai).
+> The requirements behind this are AI-1 to AI-3, under [No AI](#no-ai).
 
 ## Status
 
@@ -20,7 +18,7 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | [DebugPython](#debug-copies), on Ctrl+Shift+Q | Done: `vba/debug_python.bas` and `kit/10_debug.py` |
 | [Guess-and-check](docs/guess-and-check.md), from a cell on the Case sheet | Done: `vba/guess_and_check.bas` and `vba/gc_buttons.bas` |
 | Level data table, for solving a level with one Excel formula | Done: `vba/table_maker.bas` |
-| English number words, as the sheet and Series `eng_card` (MAC-7) | Done: `vba/number_words.bas` |
+| Number words and primes for 1 to 10,000, as the hidden sheet `_nums` (MAC-7) | Done: `vba/number_sheet.bas`, checked against `tools/nums_reference.py` |
 | Sync module, which brings the template up to date with the repo | Done: `vba/sync_template_from_repo.bas` |
 | Publishing the template workbook as a GitHub release | Done: [v0.3](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.3), Dec 18, 2026 ([v0.2](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.2) was Dec 17 and [v0.1](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.1) Dec 16). `tools/check_template.py` checks the file first (REL-1 to REL-3) |
 
@@ -68,6 +66,7 @@ The output is one workbook, saved under the C3 name in the C1 directory.
 | Hints | The hint tracker, as in the EFL template |
 | The author's data sheets | Untouched, in their original order |
 | One copy per colour map | `<sheet> values` for a fill map, and `<sheet> fills` for a value map that also has fills. Each copy sits after its original (COL-3, COL-5) |
+| _nums | Hidden. Number words and primes for 1 to 10,000, as plain values. It comes with the template (MAC-7) |
 | ErrorLog | Hidden. Errors, uncertain blocks and stage timings |
 | _blocks | Hidden, and the last tab. A record of what the setup found: one row per block, then the colour legend. It is there for debugging and stays out of the way while solving |
 
@@ -101,10 +100,9 @@ Dropped: `create_level_worksheets`, `align_level_worksheets` and `create_interna
 
 | ID | Requirement | Priority |
 |---|---|---|
-| AI-1 | Nothing in the template calls an AI model: no API call, no Copilot function or add-in, no prompt. The VBA and the kit are fixed rules written beforehand, and the same file always gives the same result. AI-4 is the one exception | Must |
+| AI-1 | Nothing in the template calls an AI model: no API call, no Copilot function or add-in, no prompt. The VBA and the kit are fixed rules written beforehand, and the same file always gives the same result | Must |
 | AI-2 | The VBA makes no web request and starts no other program. Setup works on the computer alone. The only code that runs elsewhere is the Python in the cells, which Excel sends to Microsoft's Python service, as it does for every workbook with Python in it | Must |
-| AI-3 | `tools/no_ai_check.py` checks AI-1 and AI-2 on every push. It holds a list of the Windows objects and Python modules that may be used, so anything new fails until it is added by hand. It also refuses Excel's online functions (`TRANSLATE`, `DETECTLANGUAGE`, `STOCKHISTORY`, `IMAGE`, `RTD`) in a formula the VBA writes, except the one formula of AI-4 in `number_words.bas` | Must |
-| AI-4 | `create_eng_card_sheet` (MAC-7) writes `TRANSLATE(BAHTTEXT(...))`, which sends Thai number words to Microsoft's translation service, a machine translation model. This is the user's choice: case authors are expected to get number words this way, so its spelling is the most likely to match an answer key. Setup never runs the macro, nothing else in the template may use an online function, and the macro's own text and the kit guide say what it does. Whether a competition's rules allow it is for the user to check | Must |
+| AI-3 | `tools/no_ai_check.py` checks AI-1 and AI-2 on every push. It holds a list of the Windows objects and Python modules that may be used, so anything new fails until it is added by hand. It also refuses Excel's online functions (`TRANSLATE`, `DETECTLANGUAGE`, `STOCKHISTORY`, `IMAGE`, `RTD`) in a formula the VBA writes. No module is excepted | Must |
 
 ### How to read the rest
 
@@ -197,14 +195,15 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | ID | Requirement | Priority |
 |---|---|---|
 | LVL-1 | Each level gets one Python cell in column E on its first game row, so the answers spill down the level's answer cells | Must |
-| LVL-2 | The cell starts with `#Level n`, then loads any in-line tables (LVL-9), then reads the example row into example variables | Must |
+| LVL-2 | The cell starts with `#Level n`, then loads any in-line tables (LVL-9) | Must |
 | LVL-3 | A level with one to three input columns gets one named argument per column, named from the column header by the naming rules (SET-6): the whole words of the header that fit in 15 characters, without "of", "the" and the like. A word Python needs is swapped, so Time gives `clock` and Row gives `row_n`. A level with four or more gets a single `row` argument | Must |
-| LVL-4 | Then come `@xrun`, `def ln(...):`, an empty `return`, and a `print` of the function on the example | Must |
-| LVL-5 | The cell ends with `gamesN = ...`, `ansN = [...]` and `ansN`, the list of answers (`picksN` until v0.2), with every answer wrapped in `xround`. The default is no decimals; a level that needs some is changed by hand, as in `xround(l1(x), 2)` | Must |
+| LVL-4 | Then come `@xrun`, `def ln(...):` and an empty `return`. Under a blank line stands the heading `#Example1`, the lines that read the example row into the example variables, and `print(f"Example1 Answer: {l1(player)}")` | Must |
+| LVL-5 | The cell ends, under a blank line, with the heading `#Other Games`, then `gamesN = ...`, `ansN = [...]` and `ansN`, the list of answers (`picksN` until v0.2), with every answer wrapped in `xround`. The default is no decimals; a level that needs some is changed by hand, as in `xround(l1(x), 2)`. Until v0.3 the example lines stood above the function and the cell had no headings | Must |
 | LVL-6 | `gamesN` is a column read with `[0]` for one input column and `.values` for several | Must |
-| LVL-7 | A level with no example row uses its first game row as the example. A level with several example rows prints the function over all of them | Must |
+| LVL-7 | A level with no example row uses its first game row as the example, under the heading `#Game1` and printed as "Game1 Answer". A level with several example rows gets the heading `#Examples`, reads them all as `examplesN`, and prints the function over all of them as "Example Answers" | Must |
 | LVL-8 | The level's answer cells are emptied before the cell is written, and ErrorLog says so if they held anything, so the spill cannot be blocked | Must |
-| LVL-9 | A block whose scope is in-line in Level n is loaded in that level's cell, directly under `#Level n` and above the example lines, with the same lines and `print` it would have had in the setup cell | Must |
+| LVL-9 | A block whose scope is in-line in Level n is loaded in that level's cell, directly under `#Level n` and above the function, with the same lines and `print` it would have had in the setup cell | Must |
+| LVL-10 | Every `xl()` that Setup writes, in the level cells and in the setup cell, is an absolute reference such as `xl("$I$59:$I$78")`. A cell that is copied to another place then still reads the same cells, and Excel still moves the reference when rows or columns are inserted. The address given to `XMap` as the map's first cell stays plain | Must |
 
 ### Bonus block
 
@@ -241,12 +240,12 @@ These are listed so the template is complete. They are built separately from the
 
 | ID | Requirement | Priority |
 |---|---|---|
-| MAC-1 | DebugPython is a VBA sub on Ctrl+Shift+Q. With a Python cell selected, or one of its answers, it writes a debug copy of the code into the first empty cell going straight up. Pressed again after an edit, it replaces that copy. The whole code stands in a traceback `try` block, so an error anywhere in the cell is reported. Inside every function defined in the cell it prints each assignment and each `return`: the line itself, then the line with its values. The line that plays all the games is commented out, so the prints cover the example. The rules are under [Debug copies](#debug-copies) | Must |
+| MAC-1 | DebugPython is a VBA sub on Ctrl+Shift+Q. With a Python cell selected, or one of its answers, it writes a debug copy of the code into the first empty cell going straight up. Pressed again after an edit, it replaces that copy. The whole code stands in a traceback `try` block, so an error anywhere in the cell is reported. Inside every function defined in the cell it prints each assignment and each `return`: the line itself, then the line with its values. Everything under `#Other Games` is commented out, so the prints cover the example. The rules are under [Debug copies](#debug-copies) | Must |
 | MAC-2 | Ctrl+Shift+Q is the only keyboard shortcut in the template. The four EFL shortcuts are removed. Their subs may stay in the workbook as backup | Must |
 | MAC-3 | Guess-and-check keeps its two entry points, `create_gc_sheet` and `create_gc_sheet_alt`, and its feedback buttons. It is started from the Case sheet with one cell selected anywhere in a level, and it builds its sheet for that level. It does not need a level tab. A level whose example answer is not a single number gets a message and no sheet. The rules are in [docs/guess-and-check.md](docs/guess-and-check.md) | Must |
 | MAC-4 | The level data table works as in the current template: `create_MEWC_level_table` builds its what-if sheet from a level's input range selected on the Case sheet. Select the table from its header row to its last game, with the game numbers in the first column. The sheet leaves out the Answer column and the check column beside it: with them it would depend on the level's Python cell, and every game but the first would show #CALC! after a recalculation. The formula must be an Excel formula, not Python (see [What Excel does](#what-excel-does)). It does not change the clipboard | Must |
 | MAC-5 | DebugPython, guess-and-check and the level data table do not call a LAMBDA | Must |
-| MAC-7 | `create_eng_card_sheet` adds the sheet `eng_card` to the active workbook: `=SEQUENCE(500)` in A1, `=TEXTBEFORE(LOWER(TRANSLATE(BAHTTEXT(A1#),"th","en"))," baht")` in B1, and in C1 a Python cell that makes the Series `eng_card`, with the numbers as index and the words as values. The sheet goes straight after Prep, because Python cells run in tab order and the level cells must find `eng_card`. Run again, it only shows the sheet. See AI-4 | Should |
+| MAC-7 | The template carries a hidden sheet `_nums`, its last sheet, with plain values and no formulas: headings in row 1, then for n = 1 to 10,000 the number (A), the American cardinal "one hundred one" (B), the British cardinal "one hundred and one" (C), the American ordinal "one hundred first" (D), and `P` for a prime, `C` for a composite and nothing for 1 (E). Words are lower case, with a hyphen from twenty-one to ninety-nine and no commas. `write_nums_sheet` in `vba/number_sheet.bas` makes the words by rule, and the sync writes the sheet when the template has none. Setup carries it into every workbook and ends the setup cell with a commented-out line that loads it as the table `nums`. It replaces the `eng_card` macro of v0.3, which used Excel's online `TRANSLATE` | Should |
 | MAC-6 | The repo's text files are the source of truth for the template's VBA and kit. `sync_all` imports every module whose text differs and rewrites the kit on Prep if a cell differs. It asks before it removes a module the repo does not have, notes when the repo folder is not on main, says what changed, and saves nothing. It finds the repo by itself when the template is in `<repo>\template`. Elsewhere it asks once, and the folder is remembered on the computer, not in the workbook | Must |
 
 ### VBA modules
@@ -260,7 +259,7 @@ What happens to each module of the EFL template.
 | `gc_buttons` | Kept. Its messages go through `gc_say`, so a test in hidden Excel does not wait for a click |
 | `guess_and_check` | Kept, and revised to start from the level selected on the Case sheet (MAC-3) |
 | `maze_solver_color` | Kept as backup |
-| `number_words` | New: `create_eng_card_sheet` (MAC-7) |
+| `number_sheet` | New: `write_nums_sheet` for the hidden sheet `_nums` (MAC-7). The `number_words` module of v0.3 is gone |
 | `setup_workbook_subs` | Edited for the PiE structure: no level tabs, AG and Hints kept, and everything in this document |
 | `sync_template_from_repo` | Rewritten. There are no lambdas to load, so it syncs the VBA and the Python kit, and changes only what differs (MAC-6) |
 | `table_maker` | Kept, for the level data table (MAC-4) and `create_data_table`. It leaves out the answer columns and no longer empties the clipboard |
@@ -272,7 +271,7 @@ What happens to each module of the EFL template.
 | ID | Requirement | Priority |
 |---|---|---|
 | REL-1 | The template is published as a file of a GitHub release. The repo itself holds text only | Must |
-| REL-2 | The published file holds the Prep sheet, the VBA and the kit, all as on main. It has no case content, no name but the author's, no sensitivity label, and no path or address of a person | Must |
+| REL-2 | The published file holds the Prep sheet, the hidden sheet `_nums` with every row as `tools/nums_reference.py` makes it, the VBA and the kit, all as on main. It has no case content, no name but the author's, no sensitivity label, and no path or address of a person | Must |
 | REL-3 | The file is the one `tools/build_template.ps1` made, not saved again elsewhere, because Excel stores the folder of the last save in it | Must |
 
 ## Detection rules
@@ -354,27 +353,27 @@ A colour key is a run of touching cells in one column, outside every map, that e
 
 ## Generated code
 
-In `vba/block_code.bas`. Every group of lines ends in a `print`, the groups are separated by a blank line, and the last print of a setup cell leaves out the final `\n`.
+In `vba/block_code.bas`. Every reference is absolute (LVL-10). Every group of lines ends in a `print`, the groups are separated by a blank line, and the last print of a setup cell leaves out the final `\n`.
 
 | Type | Lines |
 |---|---|
-| Record table | `drivers = xl("Drivers!B4:J184", headers=True)` |
-| Record table with a header of several rows | `flows = xl("Flows!A1:K367", headers=True).iloc[1:].reset_index(drop=True).infer_objects()`, or the rows under the header with the names written out: `.set_axis(["Town", "Boat", "Bus"], axis=1)` |
-| Record table with its header apart | `orders = xl("Orders!B5:D20").set_axis(xl("Orders!B3:D3").values[0], axis=1)` |
-| Record table with the records side by side | `heroes = xl("Heroes!B2:K4").set_index(0).T.infer_objects()`, or without `.set_index(0)` when there are no field names |
+| Record table | `drivers = xl("Drivers!$B$4:$J$184", headers=True)` |
+| Record table with a header of several rows | `flows = xl("Flows!$A$1:$K$367", headers=True).iloc[1:].reset_index(drop=True).infer_objects()`, or the rows under the header with the names written out: `.set_axis(["Town", "Boat", "Bus"], axis=1)` |
+| Record table with its header apart | `orders = xl("Orders!$B$5:$D$20").set_axis(xl("Orders!$B$3:$D$3").values[0], axis=1)` |
+| Record table with the records side by side | `heroes = xl("Heroes!$B$2:$K$4").set_index(0).T.infer_objects()`, or without `.set_index(0)` when there are no field names |
 | Lookup | The same, then `notes = notes.set_index(notes.columns[0]).iloc[:, 0]`. When the keys are fills that were not copied it stays a Dataframe |
 | Cross-tab | The same, then `distances = distances.set_index(distances.columns[0])` |
-| Cross-tab with labels apart | `time_travel = xl("G155:I157", headers=True)`, then `time_travel.index = xl("E156:E157")[0]` |
-| Cross-tab with both names apart | `costs = xl("G36:O46").set_axis(xl("G33:O33").values[0], axis=1)`, then `costs.index = xl("D36:D46")[0]`. A second row of names is loaded as `costs_names` |
-| List | `ports = xl("Distances!N5:N7")[0]`, or `.iloc[:, 0]` after `headers=True`. A list along a row ends in `.iloc[0]` |
-| Text | `lyrics = xl("Song!B2:B90")[0].dropna()` |
-| Map | `numbers = XMap(xl("Numbers!A1:Y25"), "A1")` |
-| Fill map | The same from the value copy: `track = XMap(xl("'Track values'!B1:N33"), "B1")` |
-| Fills of a value map | A second group of lines: `numbers_fill = XMap(xl("'Numbers fills'!A1:Y25"), "A1")` |
-| Map collection | A dict of such maps: `"Area1": XMap(xl("Area1!A1:P16"), "A1"),` |
+| Cross-tab with labels apart | `time_travel = xl("$G$155:$I$157", headers=True)`, then `time_travel.index = xl("$E$156:$E$157")[0]` |
+| Cross-tab with both names apart | `costs = xl("$G$36:$O$46").set_axis(xl("$G$33:$O$33").values[0], axis=1)`, then `costs.index = xl("$D$36:$D$46")[0]`. A second row of names is loaded as `costs_names` |
+| List | `ports = xl("Distances!$N$5:$N$7")[0]`, or `.iloc[:, 0]` after `headers=True`. A list along a row ends in `.iloc[0]` |
+| Text | `lyrics = xl("Song!$B$2:$B$90")[0].dropna()` |
+| Map | `numbers = XMap(xl("Numbers!$A$1:$Y$25"), "A1")` |
+| Fill map | The same from the value copy: `track = XMap(xl("'Track values'!$B$1:$N$33"), "B1")` |
+| Fills of a value map | A second group of lines: `numbers_fill = XMap(xl("'Numbers fills'!$A$1:$Y$25"), "A1")` |
+| Map collection | A dict of such maps: `"Area1": XMap(xl("Area1!$A$1:$P$16"), "A1"),` |
 | Table collection | A dict of tables, then `programs = pd.concat(programs, names=["sheet", "row"]).reset_index()`. On one sheet the first name is `group`, or the word the titles share: `day` for Day 1, Day 2. Records side by side are turned in the same line: `pd.concat({k: v.T.infer_objects() for k, v in results.items()}, ...)` |
-| Long text | `diary = xl("Diary!B2")` |
-| Value collection | `rooms = pd.Series({"North": xl("North!B4"), "South": xl("South!B4")}, name="Rooms")` |
+| Long text | `diary = xl("Diary!$B$2")` |
+| Value collection | `rooms = pd.Series({"North": xl("North!$B$4"), "South": xl("South!$B$4")}, name="Rooms")` |
 
 | Kind | Print |
 |---|---|
@@ -383,7 +382,23 @@ In `vba/block_code.bas`. Every group of lines ends in a `print`, the groups are 
 | Map | `print(f"Map: track \nShape: {track.shape}\n")` |
 | Maps | `print(f"Maps: alphabet \nKeys: {list(alphabet)}\n")` |
 
-A block without a header row is read without `headers=True`. The members of a collection stand in reading order. Their keys are the sheet names, or the titles above the blocks when they share a sheet, or the labels in the first cell of each fill map, or numbers. When nothing was found the cell prints "No tables or maps found". The level cells follow LVL-2 to LVL-9.
+A block without a header row is read without `headers=True`. The members of a collection stand in reading order. Their keys are the sheet names, or the titles above the blocks when they share a sheet, or the labels in the first cell of each fill map, or numbers. When nothing was found the cell prints "No tables or maps found". The cell ends with the commented-out line that loads `_nums` (MAC-7). The level cells follow LVL-2 to LVL-10:
+
+```python
+#Level 1
+@xrun
+def l1(player):
+    return 
+
+#Example1
+player = xl("$I$57")
+print(f"Example1 Answer: {l1(player)}")
+
+#Other Games
+games1 = xl("$I$59:$I$78")[0]
+ans1 = [xround(l1(x)) for x in games1]
+ans1
+```
 
 ## Debug copies
 
@@ -399,7 +414,7 @@ In `vba/debug_python.bas`, with `xdebug` from the kit. The copy starts with a li
 | `v = cost[town] if town else 0`, `and`, `or`, comprehensions | Only plain names are shown as values. `cost[town]` may be skipped by the line, so it is not looked up again |
 
 - **Which functions.** Every function defined in the cell, helpers included. Lines outside a function get no prints.
-- **Commented out.** The line that plays all the games, such as `ans5 = [xround(l5(x)) for x in games5]`, and later lines that use its result. `games5` stays. A line that prepares something for the level stays too. Remove the `# ` to see every game.
+- **Commented out.** In a level cell, every line under the heading `#Other Games`: `games5`, the line that plays all the games, and the final `ans5`. The example above the heading stays, so the copy prints the example only. In a cell without that heading, such as one made before v0.4, the line that plays all the games and later lines that use its result. Remove the `# ` to see every game.
 - **Never called twice.** A print shows the arguments of a call and not its result, so it cannot use up an iterator or move a piece.
 - **Long code.** When the copy would not fit in a cell, it prints only the results and says so on its first line. In the solved practice files this happened only to the kit's own cells.
 
@@ -447,10 +462,10 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-19 | The release check on a fresh build, on an older build, and on files with planted problems | It passes the fresh build and names every problem in the others | **Passed.** It found the sample's author and sensitivity label in the older build, a folder with a user name in a build saved elsewhere, and all six planted problems: a path, a user name, a mail address, a changed kit cell, a second sheet and another author. Setup runs on three cases with the cleaned template, and the kit works within seconds of opening it |
 | T-20 | Cases the detection rules were not made on: 23 other case files, and made-up cases with 13 kinds of layout (`tools/made_up_case.py`) | Setup runs, all loading code works, and in the made-up cases every layout gets the right range and type | **Passed.** In ten made-up cases run for the first time after the rules were finished, all 13 layouts are right. [Details](docs/detection-misses.md#cases-the-rules-were-not-made-on) |
 | T-21 | What the yellow cells load on all 77 cases, against the hand-built ready-to-solve files | No table or map of the hand-built files is missing, and each difference has a reason | **None missing.** Of 330, 277 are the same, 4 have other labels, and 49 differ, mostly in the edge of a map |
-| T-22 | The no-AI check (AI-3) on the repo, and on code with planted problems | It passes the repo and names every planted problem, among them `TRANSLATE` outside `number_words.bas` and any other formula in it | **Passed.** It runs on every push |
+| T-22 | The no-AI check (AI-3) on the repo, and on code with planted problems | It passes the repo and names every planted problem, among them `TRANSLATE` in any module | **Passed.** It runs on every push |
 | T-23 | Copy-on-write (KIT-8): the solved practice workbooks replayed with their own kit and with the new one, on pandas 2 | The same answers, or a known reason | **3 of 916 cells differ**, in 2 of 78 workbooks (sudoku level 7, big dig levels 6 and 7). All three write into an array that came from `.values` and now stop as read-only; `.values.copy()` there gives the old answers. In Excel (pandas 2.2.2) the setting is on after the kit cells |
-| T-24 | `create_eng_card_sheet` in hidden Excel, on a workbook made by Setup | The sheet stands after Prep, the 500 words arrive, `eng_card[21]` is "twenty-one" in a cell on the Case sheet, and a second run adds nothing | **Passed** on Dec 18, 2026, in 26 seconds |
-| T-25 | The kit guide (KIT-10): every example, and every kit name | `tools/guide_check.py` says ok on pandas 2 and 3, and names a wrong result and a missing name when they are planted | **Passed.** 110 examples |
+| T-24 | The sheet `_nums` (MAC-7) in a built template and in a workbook made by Setup | `tools/check_template.py` finds all 10,001 rows equal to `tools/nums_reference.py`, which makes the words apart from the VBA; the sheet is hidden and still there after Setup; a Python cell on the Case sheet reads it | **Passed** on Dec 24, 2026: all rows equal, 1,229 primes, and `nums.american[1234]`, `nums.british[1234]`, `nums.ordinal[21]` and `nums.prime[97]` right in Excel |
+| T-25 | The kit guide (KIT-10): every example, and every kit name | `tools/guide_check.py` says ok on pandas 2 and 3, and names a wrong result and a missing name when they are planted | **Passed.** 120 examples |
 | T-26 | Every symbol of `XALT` (KIT-9) | Each gives its direction, none is there twice, and every one whose Unicode name states a direction agrees with it | **Passed.** `➥` is the one judged by eye: it curves down and then points right |
 
 `tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
@@ -476,7 +491,7 @@ Measured in Excel build 20625 on Dec 15, 2026, with Python cells written and edi
 | A Python cell is the formula of a what-if table | It works in one table per workbook, with one or more formulas. In a second table every game silently gets the same wrong answer |
 | A formula in a what-if table depends on a Python cell elsewhere | Every game but the current one shows #CALC! after a full recalculation, and stays that way |
 | A sheet is copied after the last tab, and that tab is hidden | The copy lands before the last visible tab. A Hidden Feedback file ends in a hidden Answers sheet |
-| `TRANSLATE(BAHTTEXT(SEQUENCE(500)),"th","en")` (Dec 18, 2026) | #BUSY! for about 25 seconds, then 500 results. 475 end in "baht only" and 25 in "baht exactly". The words are right and tens and units are hyphenated, but 7 of the 396 numbers with something after the hundreds have "and" (101, 102, 103, 301, 401 among them) and the other 389 have none |
+| `TRANSLATE(BAHTTEXT(SEQUENCE(500)),"th","en")` (Dec 18, 2026) | #BUSY! for about 25 seconds, then 500 results. 475 end in "baht only" and 25 in "baht exactly". The words are right and tens and units are hyphenated, but 7 of the 396 numbers with something after the hundreds have "and" (101, 102, 103, 301, 401 among them) and the other 389 have none. No longer used: since v0.4 the number words are plain values on `_nums` |
 | A Python cell on a sheet between Prep and Case | It runs after the kit and before the level cells, so a name it makes is there for them |
 | Versions | Python 3.12.4 on Linux, pandas 2.2.2, numpy 1.26.4 |
 

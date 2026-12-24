@@ -2,8 +2,6 @@
 
 **Note: This template does not use AI - while AI helps prepare the template ahead of time, during the competition itself there are no AI API calls nor any other use of AI models.**
 
-One macro is the exception, and only if you run it: `create_eng_card_sheet` gets its English number words from Excel's `TRANSLATE` function, which asks Microsoft's translation service. Setup and everything else stay offline.
-
 Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) cases with Python in Excel. It is the successor to my formula library, [mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas).
 
 The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows. The [kit user guide](docs/python-kit-user-guide.md) explains the pre-made Python.
@@ -33,7 +31,7 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step and any error |
 | `vba/guess_and_check.bas`, `vba/gc_buttons.bas` | Guess-and-check: the next column of guesses from the score of the last one ([how it works](docs/guess-and-check.md)) |
 | `vba/table_maker.bas` | The level data table: a sheet that runs one Excel formula over every game of a level, with What-If Analysis |
-| `vba/number_words.bas` | `create_eng_card_sheet`: a sheet of English number words, 1 to 500, as the Series `eng_card` |
+| `vba/number_sheet.bas` | Writes the hidden sheet `_nums`: number words and primes for 1 to 10,000 |
 | `vba/sync_template_from_repo.bas` | Brings the VBA and the kit in the template up to date with this repo |
 | `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from: the published template will do |
 | `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA and kit with the repo |

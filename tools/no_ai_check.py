@@ -3,7 +3,7 @@
     py tools/no_ai_check.py
 
 The VBA may create only the Windows objects listed below, calls no Windows functions, starts
-no other program and writes no online Excel function, except TRANSLATE in number_words.bas. The kit imports only the modules listed below. Both are lists of
+no other program and writes no online Excel function, such as TRANSLATE. The kit imports only the modules listed below. Both are lists of
 what is allowed, so something new has to be added here by hand before the check passes.
 """
 import ast
@@ -22,9 +22,6 @@ FORBIDDEN = {
     "Copilot": r"\bCOPILOT\b|\.Copilot",
     "an online Excel function": r"\b(TRANSLATE|DETECTLANGUAGE|STOCKHISTORY|IMAGE|RTD)\s*\(",
 }
-# The one place that may go online, and only when the user runs that macro: the number words
-# of create_eng_card_sheet come from Excel's TRANSLATE.
-ALLOWED = {"number_words.bas": {"an online Excel function": r"TRANSLATE\(BAHTTEXT\("}}
 
 
 def without_comment(line):
@@ -42,7 +39,7 @@ def vba_problems(name, text):
     for n, line in enumerate(text.splitlines(), 1):
         code = without_comment(line)
         for what, pattern in FORBIDDEN.items():
-            if re.search(pattern, code, re.I) and not re.search(ALLOWED.get(name, {}).get(what, "(?!)"), code):
+            if re.search(pattern, code, re.I):
                 yield f"{name}:{n} {what}: {code.strip()}"
         for call in re.finditer(r"CreateObject\s*\(\s*([^)]*)\)", code, re.I):
             if call[1].strip().strip('"') not in OBJECTS:
@@ -74,8 +71,7 @@ def main():
     if not vba or not kit:
         problems.append("no files")
     print(f"{len(vba)} VBA modules and {len(kit)} kit files: " +
-          ("no AI model, web request or other program, except TRANSLATE for create_eng_card_sheet" if not problems
-           else f"{len(problems)} problems"))
+          ("no AI model, web request or other program" if not problems else f"{len(problems)} problems"))
     return bool(problems)
 
 
