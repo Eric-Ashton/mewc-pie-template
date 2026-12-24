@@ -20,7 +20,7 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | Level data table, for solving a level with one Excel formula | Done: `vba/table_maker.bas` |
 | Number words and primes for 1 to 10,000, as the hidden sheet `_nums` (MAC-7) | Done: `vba/number_sheet.bas`, checked against `tools/nums_reference.py` |
 | Sync module, which brings the template up to date with the repo | Done: `vba/sync_template_from_repo.bas` |
-| Publishing the template workbook as a GitHub release | Done: [v0.4](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.4), Dec 24, 2026 ([v0.3](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.3) was Dec 18, [v0.2](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.2) Dec 17 and [v0.1](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.1) Dec 16). `tools/check_template.py` checks the file first (REL-1 to REL-3) |
+| Publishing the template workbook as a GitHub release | Done: [v0.5](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.5), Dec 24, 2026 ([v0.4](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.4) was also Dec 24, [v0.3](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.3) Dec 18, [v0.2](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.2) Dec 17 and [v0.1](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.1) Dec 16). `tools/check_template.py` checks the file first (REL-1 to REL-3) |
 
 ## Overview
 
