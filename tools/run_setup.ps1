@@ -51,7 +51,8 @@ try {
         $watch = [Diagnostics.Stopwatch]::StartNew()
         [void]$excel.Run("'$($book.Name)'!setup_workbook")
         $seconds = $watch.Elapsed.TotalSeconds
-        $log = Wait-Excel { $book.Worksheets.Item('ErrorLog') }
+        # _ErrorLog when the case has an ErrorLog sheet of its own: the template's has the most underscores
+        $log = Wait-Excel { @($book.Worksheets | Where-Object { $_.Name.TrimStart('_') -eq 'ErrorLog' } | Sort-Object { $_.Name.Length })[-1] }
         $last = $log.Cells.Item($log.Rows.Count, 1).End(-4162).Row
         $messages = for ($r = 2; $r -le $last; $r++) { "$($log.Cells.Item($r, 2).Text): $($log.Cells.Item($r, 4).Text)" }
         '{0}: {1:n1}s | {2}' -f $short, $seconds, ($messages -join ' ; ')

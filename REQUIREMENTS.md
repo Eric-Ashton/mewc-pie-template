@@ -12,7 +12,7 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 |---|---|
 | Writing Python cells from VBA (PY-1, PY-5) | Done and tested in Excel: `vba/python_cells.bas` |
 | Python kit (KIT requirements) | Done: `kit/`, with tests and a [user guide](docs/python-kit-user-guide.md) |
-| Setup steps that follow fixed rules: import, row labels, level cells, bonus block, AG, Hints | Done: `vba/setup_workbook_subs.bas` and `vba/level_cells.bas`. Run on all 77 practice cases ([results](#acceptance)) |
+| Setup steps that follow fixed rules: import, row labels, level cells, bonus block, AG, Hints | Done: `vba/setup_workbook_subs.bas` and `vba/level_cells.bas`. Run on all 79 practice cases ([results](#acceptance)), in both layouts: everything on the Case sheet, or the levels on sheets of their own |
 | [Detection rules](#detection-rules): finding, typing, naming and loading every table and map | Done: `vba/find_blocks.bas` and `vba/block_code.bas`. On the 270 classified tables and maps, 262 load usable ([what it gets wrong](docs/detection-misses.md)) |
 | [Colours](#colours): reading colour keys, and copies of maps whose meaning is in the fills | Done: `vba/colour_maps.bas`. 68 of the 82 maps and sets of maps in the practice cases have a copy, 25 of them with words from a colour key |
 | [DebugPython](#debug-copies), on Ctrl+Shift+Q | Done: `vba/debug_python.bas` and `kit/10_debug.py` |
@@ -72,6 +72,11 @@ The output is one workbook, saved under the C3 name in the C1 directory.
 
 The tabs end up in the order of this table. Prep is first because Python cells run sheet by sheet in tab order, and the kit has to run before the Case sheet.
 
+Two things can change this picture, and Setup finds both by itself:
+
+- **A case sheet with one of these names.** The case keeps its sheet, and the template's sheet gets an underscore in front: `_Hints`, `_Prep`, `__nums` (NAME-1 to NAME-3).
+- **Levels on sheets of their own.** In the cases of Excel Esports Brasil the Case sheet has only the instructions and a score table. Each level has its own sheet, and so have the bonuses. The Python then goes on those sheets, and the bonus sheet moves to stand after the last level ([Levels on sheets of their own](#levels-on-sheets-of-their-own)).
+
 ## Run sequence
 
 The run follows the order of `setup_workbook` in `setup_workbook_subs.bas`. Seven of its stages carry over, one is replaced, five are new and three subs are dropped. As today, every stage after the import is best-effort: a stage that fails logs its error and the run goes on, because a partly built template beats none.
@@ -79,9 +84,9 @@ The run follows the order of `setup_workbook` in `setup_workbook_subs.bas`. Seve
 | Step | Stage | EFL sub today | In the PiE setup |
 |---|---|---|---|
 | 1 | Check the three Prep inputs before anything is saved | `case_inputs_valid` | Reused, plus a check of the model file name |
-| 2 | Save the template, back up any existing model file, Save As, open the case read-only, copy its sheets in | `import_case` | Reused, including its question before overwriting |
+| 2 | Save the template, back up any existing model file, Save As, open the case read-only, copy its sheets in | `import_case` | Reused, including its question before overwriting. New in v0.5: the template's own sheets make way first for case sheets of the same name (NAME requirements) |
 | 3 | Pin the Normal style and restore column widths | `set_normal_style` | Reused |
-| 4 | Label every row of the Case sheet: instructions, level header, example, question, bonus | `classify_rows` | Reused. Its labels drive steps 8 to 11 |
+| 4 | Label every row of the Case sheet: instructions, level header, example, question, bonus | `classify_rows` | Reused. Its labels drive steps 8 to 11. New in v0.5: `classify_case` runs it on the Case sheet and, when that has no levels, on each sheet that holds a level or the bonuses (SPLIT requirements) |
 | 5 | Find and classify every data block on every sheet | None | New (DATA requirements) |
 | 6 | Read colour keys and build copies of colour maps | None | New (COL requirements) |
 | 7 | Place the Python kit on Prep | None | New (PY-2). The kit travels with the template, so this is a check, not a build |
@@ -156,6 +161,31 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | CASE-5 | The Current Score formula stops at the last game row of the last level. The setup finds the formula under the "Current Score" label and checks every range in it. A range that runs further down, or that names a whole column, is cut to end at that row. Without this the bonus block copied to the bottom is counted a second time. Axel the Elf has such a formula, `=SUMPRODUCT(--(F:F=1),D:D)` | Must |
 | CASE-6 | The imported sheets are calculated before they are read. Several Web Practice files number their games with formulas that have no stored result, and those games read as blank otherwise | Must |
 
+### Sheet names
+
+Added in v0.5. No practice case has a sheet named like one of the template's, so this is tested on a made-up case (T-27).
+
+| ID | Requirement | Priority |
+|---|---|---|
+| NAME-1 | Before the case's sheets are copied in, Setup compares their names with the template's own: Prep, AG, Hints, ErrorLog, `_nums`, `_blocks` and its working copy `case copy`. Capitals do not count, as in Excel | Must |
+| NAME-2 | Where a name is taken, the case's sheet keeps it and the template's sheet gets an underscore in front: `_Hints`. If the case has that name too, it gets one more. ErrorLog names each sheet that was renamed. The case's sheet is never renamed, deleted or overwritten, so the author's formulas that point at it still work | Must |
+| NAME-3 | Everything Setup writes uses the new name: the tab order, the line that loads the number sheet (`xl("__nums!...")`), and the log. Of the sheets whose names differ only in the underscores in front, the template's is the one with the most. The macros find it by that rule when the workbook is opened again later | Must |
+
+### Levels on sheets of their own
+
+Added in v0.5 for Pick-A-Word and Ancient Scripts, the first two cases of Excel Esports Brasil in the practice set. Their sheets are `Challenge` (title, instructions, and a score table that names the other sheets), the data sheets, `B1-B5` with the five bonuses, `L1` to `L7` with one level each, and `Answers`.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| SPLIT-1 | Setup works out the layout from what is on the sheets, and asks nothing. If the Case sheet has a level table, it is the usual layout. If it has none, Setup looks at every other visible sheet but the answers for a question table: a header row with a points and an answer column, and under it a game with a number and points, or a bonus with points. Finding levels that way makes it this layout. Tab names decide nothing, because cases of the usual layout have data sheets named L1 or Level 4 | Must |
+| SPLIT-2 | The level sheets are taken in the order of the level number in their column C, when each sheet has one and no two have the same. Otherwise they are taken in tab order and numbered from 1 | Must |
+| SPLIT-3 | Each level's cell is written on that level's own sheet, in column E on its first game row, exactly as LVL-1 to LVL-10 say. `xl()` references to cells on the same sheet carry no sheet name | Must |
+| SPLIT-4 | The yellow setup cell goes on the sheet of Level 1, placed by the usual rule (SET-1): the nearest free row above the level's table, which is B2 in both practice cases. Tables on the Case sheet are loaded there with their sheet name, as in `xl("Case!$C$14:$E$18")`. The score table that lists the sheets is not loaded | Must |
+| SPLIT-5 | The bonuses are not copied. Each bonus answer cell on the bonus sheet becomes a Python cell holding `#Bonus 1`, and the sheet is moved to stand right after the sheet of the last level, so its Python runs after every level's. The other tabs keep the author's order | Must |
+| SPLIT-6 | AG lists the games of every level sheet, each with its answer looked up on its own sheet. Hints reads the Case sheet as before, and is empty when the case has no hint lines there | Must |
+| SPLIT-7 | The score formulas are left alone: nothing is copied, so nothing can be counted twice (CASE-5 does not apply). A level table found on a data sheet of a usual case does not turn it into this layout, because the Case sheet is looked at first | Must |
+| SPLIT-8 | ErrorLog says that the levels are on sheets of their own, and names the level sheets and the bonus sheet | Should |
+
 ### Data blocks
 
 | ID | Requirement | Priority |
@@ -195,14 +225,14 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | ID | Requirement | Priority |
 |---|---|---|
 | LVL-1 | Each level gets one Python cell in column E on its first game row, so the answers spill down the level's answer cells | Must |
-| LVL-2 | The cell starts with `#Level n`, then loads any in-line tables (LVL-9) | Must |
+| LVL-2 | The cell starts with `#Level n` and the heading `#Setup`, under which any in-line tables are loaded (LVL-9). The heading is there in every level, as the place for what the level needs before its function | Must |
 | LVL-3 | A level with one to three input columns gets one named argument per column, named from the column header by the naming rules (SET-6): the whole words of the header that fit in 15 characters, without "of", "the" and the like. A word Python needs is swapped, so Time gives `clock` and Row gives `row_n`. A level with four or more gets a single `row` argument | Must |
-| LVL-4 | Then come `@xrun`, `def ln(...):` and an empty `return`. Under a blank line stands the heading `#Example1`, the lines that read the example row into the example variables, and `print(f"Example1 Answer: {l1(player)}")` | Must |
+| LVL-4 | Under a blank line come the heading `#Solve`, then `@xrun`, `def ln(...):` and an empty `return`. Under another blank line stands the heading of the example, which carries the number of the level: `#Example5 (unrounded)` in Level 5. Then come the lines that read the example row into the example variables, and `print(f"Example5 Answer: {l5(game)}")`. The function and the example print do not round: the unrounded value is needed by later levels, and it is what the worked example in the instructions shows. Until v0.4 every level said `#Example1` | Must |
 | LVL-5 | The cell ends, under a blank line, with the heading `#Other Games`, then `gamesN = ...`, `ansN = [...]` and `ansN`, the list of answers (`picksN` until v0.2), with every answer wrapped in `xround`. The default is no decimals; a level that needs some is changed by hand, as in `xround(l1(x), 2)`. Until v0.3 the example lines stood above the function and the cell had no headings | Must |
 | LVL-6 | `gamesN` is a column read with `[0]` for one input column and `.values` for several | Must |
-| LVL-7 | A level with no example row uses its first game row as the example, under the heading `#Game1` and printed as "Game1 Answer". A level with several example rows gets the heading `#Examples`, reads them all as `examplesN`, and prints the function over all of them as "Example Answers" | Must |
+| LVL-7 | A level with several example rows gets one such section for each row, with a letter after the level number: `#Example3a (unrounded)`, `#Example3b (unrounded)`, each with its own reads and its own print. A level with no example row uses its first game row as the example, under a heading with that game's number, such as `#Game21 (unrounded)`, printed as "Game21 Answer". Until v0.4 several rows were read together as `examplesN` and printed as one list | Must |
 | LVL-8 | The level's answer cells are emptied before the cell is written, and ErrorLog says so if they held anything, so the spill cannot be blocked | Must |
-| LVL-9 | A block whose scope is in-line in Level n is loaded in that level's cell, directly under `#Level n` and above the function, with the same lines and `print` it would have had in the setup cell | Must |
+| LVL-9 | A block whose scope is in-line in Level n is loaded in that level's cell, under its `#Setup` heading and above the function, with the same lines and `print` it would have had in the setup cell | Must |
 | LVL-10 | Every `xl()` that Setup writes, in the level cells and in the setup cell, is an absolute reference such as `xl("$I$59:$I$78")`. A cell that is copied to another place then still reads the same cells, and Excel still moves the reference when rows or columns are inserted. The address given to `XMap` as the map's first cell stays plain | Must |
 
 ### Bonus block
@@ -215,13 +245,14 @@ Each requirement has an ID so it can be ticked off in testing. "Must" means the 
 | BON-4 | Each answer cell in the bottom copy is a Python cell holding only a comment made from the case's own label: `#Bonus A` where the case says Bonus A, `#Bonus 1` where it says Bonus 1. All of them are then listed in the Python editor from the start. The cell and the link above it display None until the bonus is solved | Must |
 | BON-5 | The first check cell of the bottom copy holds a formula that spills the top check cells, `=F33:F37` in F365 for 24 Hours of Le MEWC. The bottom check cells carry the same format as the top ones, including the conditional format that draws the check and X icons | Must |
 | BON-6 | The bottom copy keeps the question text, so each bonus can be read where it is coded | Should |
+| BON-7 | When the bonuses have a sheet of their own, nothing is copied: the Python cells go in the answer cells of that sheet, and the sheet moves after the levels (SPLIT-5) | Must |
 
 ### AG and Hints
 
 | ID | Requirement | Priority |
 |---|---|---|
 | AG-1 | AG is built as today: one row per game from every row labelled as a level question, with the answer looked up from Case column E by game number within its level | Must |
-| AG-2 | AG needs no level tab. It reads the Case sheet, where the answers now arrive as spilled Python results | Must |
+| AG-2 | AG needs no level tab. It reads the Case sheet, where the answers now arrive as spilled Python results. When the levels are on sheets of their own, it reads each level from its sheet (SPLIT-6) | Must |
 | HINT-1 | Hints is built as today: the hint lines from Case column C, the game number, the lower and upper bound, my answer and a correct mark | Must |
 | HINT-2 | The Hints formulas use built-in functions only. Game number and lower bound use `TEXTBEFORE` and `TEXTAFTER` with `TRIM`, in place of the `TEXTBETWEEN` LAMBDA | Must |
 | HINT-3 | Game number, lower bound, upper bound and the correct mark are wrapped in `IFERROR(..., "")`. A hint that is not of the form "between X and Y" then shows blank cells, not #N/A | Must |
@@ -385,19 +416,22 @@ In `vba/block_code.bas`. Every reference is absolute (LVL-10). Every group of li
 A block without a header row is read without `headers=True`. The members of a collection stand in reading order. Their keys are the sheet names, or the titles above the blocks when they share a sheet, or the labels in the first cell of each fill map, or numbers. When nothing was found the cell prints "No tables or maps found". The cell ends with the commented-out line that loads `_nums` (MAC-7). The level cells follow LVL-2 to LVL-10:
 
 ```python
-#Level 1
+#Level 5
+#Setup
+
+#Solve
 @xrun
-def l1(player):
+def l5(game):
     return 
 
-#Example1
-player = xl("$I$57")
-print(f"Example1 Answer: {l1(player)}")
+#Example5 (unrounded)
+game = xl("$B$213")
+print(f"Example5 Answer: {l5(game)}")
 
 #Other Games
-games1 = xl("$I$59:$I$78")[0]
-ans1 = [xround(l1(x)) for x in games1]
-ans1
+games5 = xl("$B$215:$B$234")[0]
+ans5 = [xround(l5(x)) for x in games5]
+ans5
 ```
 
 ## Debug copies
@@ -434,6 +468,7 @@ So the goal is a good first guess, made once. The yellow cell and the level cell
 | Repeated blocks | "The same table on 64 sheets" needs the sheets compared with each other | Makes a collection by the rules under [Collections](#collections) | Load the members you need yourself |
 | Example or data | A worked example looks exactly like data | Ignores a block whose title or sheet name contains "Example" | Load it yourself if you need it |
 | Meaning in font colour, borders or pictures | None of these reach `xl()` | Does not read them | Read them by eye |
+| Which layout the case has | A data sheet can hold something that looks like a question table | Looks for levels on the Case sheet first, and on the other sheets only when it has none (SPLIT-1). ErrorLog names the sheets it took for levels | Copy a level cell from another level and change its ranges |
 
 ## Acceptance
 
@@ -467,6 +502,9 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-24 | The sheet `_nums` (MAC-7) in a built template and in a workbook made by Setup | `tools/check_template.py` finds all 10,001 rows equal to `tools/nums_reference.py`, which makes the words apart from the VBA; the sheet is hidden and still there after Setup; a Python cell on the Case sheet reads it | **Passed** on Dec 24, 2026: all rows equal, 1,229 primes, and `nums.american[1234]`, `nums.british[1234]`, `nums.ordinal[21]` and `nums.prime[97]` right in Excel |
 | T-25 | The kit guide (KIT-10): every example, and every kit name | `tools/guide_check.py` says ok on pandas 2 and 3, and names a wrong result and a missing name when they are planted | **Passed.** 120 examples |
 | T-26 | Every symbol of `XALT` (KIT-9) | Each gives its direction, none is there twice, and every one whose Unicode name states a direction agrees with it | **Passed.** `➥` is the one judged by eye: it curves down and then points right |
+| T-27 | A case whose sheets are named Prep, AG, Hints, ErrorLog and `_nums` (NAME-1 to NAME-3): six made-up cases, `tools/made_up_case.py` with the kind `clash` | The template's sheets are there as `_Prep`, `_AG`, `_Hints`, `_ErrorLog` and `__nums`, with the kit on `_Prep` as the first tab. The case's five sheets are unchanged and are loaded by their own names, and the yellow cell offers `__nums` | **Passed** in all six. No practice case has such a sheet |
+| T-28 | Levels on sheets of their own (SPLIT-1 to SPLIT-8): Pick-A-Word, Ancient Scripts, and six made-up cases of the kind `split` | The level cells are on the levels' sheets and the yellow cell on Level 1's. The bonus sheet holds the bonus cells and stands right after the last level. AG has every game. No other practice case is taken for this layout | **Passed.** L1 to L7 each have their cell, B1-B5 has five and follows L7, and AG has 130 and 140 games. In Excel, on Ancient Scripts: every cell calculates, a solved Level 1 fills its ten answers and AG shows them, a bonus that counts in `ans1` gives 5, and a debug copy of the level cell works. Of the 79 practice cases only these two are taken for this layout, though three others have data sheets named like levels |
+| T-29 | The level cells of v0.5 (LVL-2, LVL-4, LVL-7) on all 79 practice cases | Every cell has `#Setup`, `#Solve` and an example heading with its own level number, and a level with several example rows has a section for each | **Passed** for all 539 cells; 29 levels have several example rows. In the 77 cases that v0.4 was run on, every level cell reads the same cells as before and every other cell Setup writes is identical. Against the hand-built files the count is unchanged: 502 of 504 levels in 74 cases |
 
 `tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
 

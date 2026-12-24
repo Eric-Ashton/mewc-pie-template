@@ -1,11 +1,18 @@
 """A made-up case with many kinds of layout, to test that Setup finds tables by their shape
 and not by what it knows of the practice cases.
 
-    py tools/made_up_case.py make <folder> [seed]   writes "made up <seed>.xlsx"
-    py tools/made_up_case.py check <solution>.xlsm [seed]
+    py tools/made_up_case.py make <folder> [seed] [kind]   writes "made up <seed>.xlsx"
+    py tools/made_up_case.py check <solution>.xlsm [seed] [kind]
 
 Run Setup on the file in between. The seed moves the tables about and changes their sizes
 and words. check compares the hidden _blocks sheet with what was put in the file.
+
+kind is plain (the default), or one of:
+    clash   the case has sheets with the names of the template's own: Prep, AG, Hints,
+            ErrorLog and _nums. check then also looks for the template's sheets under
+            their new names, and for the case's sheets as the case had them.
+    split   the levels and the bonuses are on sheets of their own, as in the Brazilian
+            cases. check then also looks at where the Python went and at the tab order.
 """
 import random
 import sys
@@ -59,7 +66,12 @@ def numbers(rnd, rows, cols, top=99):
     return [[rnd.randint(1, top) for _ in range(cols)] for _ in range(rows)]
 
 
-def build(seed):
+CLASHES = ["Prep", "AG", "Hints", "ErrorLog", "_nums"]       # what the case calls its sheets
+RENAMED = ["_Prep", "_AG", "_Hints", "_ErrorLog", "__nums"]     # what the template's are called then
+MARK = "This sheet is the case's own"
+
+
+def build(seed, kind="plain"):
     """The workbook, and what Setup should find: (sheet, range, types, words its code must have)."""
     rnd = random.Random(seed)
     book, want = openpyxl.Workbook(), []
@@ -149,7 +161,35 @@ def build(seed):
     t = Sheet.__new__(Sheet)
     t.ws, t.rnd, t.name = case, rnd, "Case"
     t.put(14, 3, [[w, *v] for w, v in zip(words(rnd, 5), numbers(rnd, 5, 2))])
-    want.append(("Case", "C14:E18", {"Record table", "Lookup"}, 'xl("C14:E18")'))
+    # With the levels on sheets of their own, the Case sheet is read from Level 1's sheet
+    want.append(("Case", "C14:E18", {"Record table", "Lookup"}, 'xl("Case!$C$14:$E$18")' if kind == "split" else 'xl("$C$14:$E$18")'))
+    if kind == "clash":
+        for name in CLASHES:
+            s = Sheet(book, name, rnd)
+            s.put(1, 1, [[MARK]])
+            s.head(3, 2, ["Clue", "Weight", "Worth"])
+            s.put(4, 2, [[w, *v] for w, v in zip(words(rnd, n), numbers(rnd, n, 2))])
+        # Five tables of one shape on five sheets are loaded as one collection
+        want.append((CLASHES[0], box(3, 2, 3 + n, 4), {"Table collection"}, len(CLASHES)))
+    if kind == "split":
+        # The score table that names the sheets, as on the Challenge sheet of those cases
+        t.put(24, 2, [["LEVEL", "SCORE", "TOTAL", "%"], ["B1-B2", 0, 20, 0], ["L1", 0, 40, 0], ["L2", 0, 40, 0], ["L3", 0, 40, 0]], bold=True)
+        s = Sheet(book, "B1-B2", rnd)           # before the levels, as the author has it
+        s.put(3, 2, [["Bonus", 0, True]])
+        s.put(7, 2, [["Question #", "Reference", "Points", "Answer", None, "Bonus Question"]], bold=True, fill="D9E1F2")
+        s.put(8, 2, [[f"Bonus {k}", "Grid", 10, None, None, "How many of the answers of all levels are even?"] for k in (1, 2)])
+        for level in (1, 2, 3):
+            s = Sheet(book, f"L{level}", rnd)
+            s.put(2, 5, [["YOUR SCORE"]])
+            s.put(3, 2, [[f"Level {level}", 0, True]], bold=True)
+            s.put(5, 2, [["Add the two numbers of the question together and give the total."]])
+            top = 7 + level
+            s.put(top, 2, [["Question #", "Level", "Points", "Answer", None, "First", "Second"]], bold=True, fill="D9E1F2")
+            s.put(top + 2, 2, [[f"Example{level}", level, 0, 5, None, 2, 3]])
+            if level == 3:                      # two example rows
+                s.put(top + 3, 2, [[f"Example{level}b", level, 0, 9, None, 4, 5]])
+            s.put(top + 5, 2, [[20 * (level - 1) + g, level, 2, None, None, *numbers(rnd, 1, 2)[0]] for g in range(1, 21)])
+        return book, want
     case["B24"], case["B24"].font = "Questions", BOLD
     top = 27
     for level in (1, 2):
@@ -162,22 +202,92 @@ def build(seed):
     return book, want
 
 
-def check(path, seed):
+def python_code(path):
+    """{(sheet, cell): code} for every Python cell, with the ranges written back in."""
+    import html
+    import re
+    import zipfile
+    stored = zipfile.ZipFile(path).read("xl/python.xml").decode("utf-8")
+    scripts = [html.unescape(re.sub(r"<[^>]+>", "", s)).replace("\r\n", "\n").replace("%%", "%")
+               for s in re.findall(r"<pythonScript[^>]*>(.*?)</pythonScript>", stored, re.S)]
+    found = {}
+    for ws in openpyxl.load_workbook(path).worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                formula = getattr(cell.value, "text", None) or cell.value
+                if isinstance(formula, str) and "_xlws.PY(" in formula:
+                    index, refs = re.search(r"PY\((\d+),\d+,?(.*)\)$", formula, re.S).groups()
+                    refs = re.findall(r"(?:'(?:[^']|'')*'|[^,'])+", refs)
+                    found[ws.title, cell.coordinate] = re.sub(r"%P(\d+)%", lambda m: '"' + refs[int(m[1]) - 2] + '"', scripts[int(index)])
+    return found
+
+
+def check_clash(book, cells):
+    """The template's sheets under their new names, the case's as they were."""
+    wrong = []
+    for own, case in zip(RENAMED, CLASHES):
+        if own not in book.sheetnames:
+            wrong.append(f"no sheet {own}")
+        if case not in book.sheetnames or book[case]["A1"].value != MARK:
+            wrong.append(f"the case's sheet {case} is gone or changed")
+    kit = [k for k in cells if k[0] == "_Prep"]
+    if len(kit) < 5:
+        wrong.append(f"the kit is not on _Prep ({len(kit)} Python cells)")
+    if book.sheetnames[0] != "_Prep":
+        wrong.append(f"the first tab is {book.sheetnames[0]}, not _Prep")
+    yellow = "".join(code for code in cells.values() if code.startswith("#Setup Data"))
+    if 'xl("__nums!' not in yellow:
+        wrong.append("the yellow cell does not offer __nums")
+    for case in CLASHES:
+        if f'xl("{case}!$B$3' not in yellow:
+            wrong.append(f"the yellow cell does not read the case's sheet {case}")
+    return wrong
+
+
+def check_split(book, cells):
+    """Level cells on the levels' sheets, bonus cells on the bonus sheet, which comes after the levels."""
+    wrong = []
+    for level in (1, 2, 3):
+        code = [c for (sheet, _), c in cells.items() if sheet == f"L{level}" and c.startswith(f"#Level {level}\n")]
+        if len(code) != 1:
+            wrong.append(f"L{level} has {len(code)} level cells")
+        elif f"ans{level} = [xround(l{level}(" not in code[0]:
+            wrong.append(f"L{level}: the level cell is not as expected")
+        elif any(f"#Example{level}{letter} (unrounded)\n" not in code[0] for letter in ("ab" if level == 3 else [""])):
+            wrong.append(f"L{level}: no section for each example row, with the number of the level")
+    if any(sheet == "Case" for sheet, _ in cells):
+        wrong.append("there is Python on the Case sheet")
+    if not any(sheet == "L1" and code.startswith("#Setup Data") for (sheet, _), code in cells.items()):
+        wrong.append("the yellow cell is not on L1")
+    bonus = sorted(code for (sheet, _), code in cells.items() if sheet == "B1-B2")
+    if bonus != ["#Bonus 1", "#Bonus 2"]:
+        wrong.append(f"the bonus sheet holds {bonus}")
+    names = book.sheetnames
+    if names.index("B1-B2") != names.index("L3") + 1:
+        wrong.append(f"the bonus sheet is not right after L3: {names}")
+    if book["AG"].max_row != 60:
+        wrong.append(f"AG has {book['AG'].max_row} games, not 60")
+    return wrong
+
+
+def check(path, seed, kind="plain"):
     book = openpyxl.load_workbook(path)
-    _, want = build(seed)
-    code = "\n".join(str(c.value) for row in book["Case"].iter_rows() for c in row
-                     if isinstance(c.value, str) and (c.value.startswith("=") and "PY(" in c.value or c.value.startswith("#")))
-    code = code.replace('""', '"')
+    _, want = build(seed, kind)
+    cells = python_code(path)
+    code = "\n".join(cells.values())
     rows = [r for r in book["_blocks"].iter_rows(min_row=2, values_only=True) if r[1] and r[2] != "Ignore"]
     wrong = 0
-    for sheet, cells, kinds, needs in want:
-        hit = [r for r in rows if r[0] == sheet and r[1] == cells and r[2] in kinds]
+    for problem in (check_clash(book, cells) if kind == "clash" else check_split(book, cells) if kind == "split" else []):
+        wrong += 1
+        print(f"  {problem}")
+    for sheet, where, kinds, needs in want:
+        hit = [r for r in rows if r[0] == sheet and r[1] == where and r[2] in kinds]
         ok = bool(hit) and (needs in code if isinstance(needs, str) else f"{needs} blocks" in hit[0][6])
         if not ok:
             wrong += 1
-            print(f"  {sheet}!{cells} {'/'.join(sorted(kinds))} {needs!r}: found",
+            print(f"  {sheet}!{where} {'/'.join(sorted(kinds))} {needs!r}: found",
                   [(r[1], r[2], r[6][:60]) for r in rows if r[0] == sheet])
-    print(f"seed {seed}: {len(want) - wrong} of {len(want)} layouts right")
+    print(f"seed {seed} {kind}: {'all right' if not wrong else f'{wrong} wrong'} ({len(want)} layouts)")
     return wrong
 
 
@@ -185,9 +295,12 @@ if __name__ == "__main__":
     if len(sys.argv) < 3 or sys.argv[1] not in ("make", "check"):
         sys.exit(__doc__)
     number = int(sys.argv[3]) if len(sys.argv) > 3 else 1
+    layout = sys.argv[4] if len(sys.argv) > 4 else "plain"
+    if layout not in ("plain", "clash", "split"):
+        sys.exit(__doc__)
     if sys.argv[1] == "make":
-        target = Path(sys.argv[2]) / f"made up {number}.xlsx"
-        build(number)[0].save(target)
+        target = Path(sys.argv[2]) / (f"made up {number}.xlsx" if layout == "plain" else f"made up {number} {layout}.xlsx")
+        build(number, layout)[0].save(target)
         print(target)
     else:
-        sys.exit(check(sys.argv[2], number) > 0)
+        sys.exit(check(sys.argv[2], number, layout) > 0)

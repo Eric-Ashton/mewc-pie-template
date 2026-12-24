@@ -4,7 +4,7 @@
 
 Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) cases with Python in Excel. It is the successor to my formula library, [mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas).
 
-The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows. The [kit user guide](docs/python-kit-user-guide.md) explains the pre-made Python.
+The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. It handles both case layouts by itself: everything on one Case sheet, or each level and the bonuses on a sheet of their own. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows. The [kit user guide](docs/python-kit-user-guide.md) explains the pre-made Python.
 
 ## Using the template
 
@@ -37,9 +37,10 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA and kit with the repo |
 | `tools/run_setup.ps1`, `tools/compare_setup.py` | Run Setup on a set of practice cases and compare the result with finished templates |
 | `tools/score_blocks.py` | Scores the tables and maps Setup finds against a hand-classified list |
-| `tools/made_up_case.py` | Writes made-up cases with many table layouts, and checks that Setup finds them all |
+| `tools/made_up_case.py` | Writes made-up cases with many table layouts, and checks that Setup finds them all. Two more kinds test a case whose sheets have the template's own names, and a case with its levels on sheets of their own |
 | `tools/kit_check.py` | Checks that every kit file compiles and fits in a cell |
 | `tools/vba_check.py` | Finds reserved and undeclared names in the VBA without opening Excel |
+| `tools/compile_check.ps1` | Compiles the VBA of a built template in a hidden Excel, and names the module and line of a compile error. Without it, Setup in a hidden Excel waits on a dialog nobody sees |
 | `tools/no_ai_check.py` | Checks that the VBA and the kit have no way to reach an AI model, the web or another program, apart from the one formula of the number-words macro |
 | `tools/guide_check.py` | Runs every example in the kit user guide and checks that no kit name is missing from it |
 | `tools/replay_solves.py` | Runs solved workbooks with the old and new kit and compares the answers |
