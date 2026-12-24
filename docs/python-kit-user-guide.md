@@ -4,6 +4,7 @@ The kit is the pre-made Python that the template loads before you solve. It live
 
 This guide follows the kit: when a function is added or changed, the guide changes in the same commit. A test fails if a kit name is missing here, and it runs every example below that has a `# →` result.
 
+- [How the kit is put together](#how-the-kit-is-put-together)
 - [Tables: copy-on-write](#tables-copy-on-write)
 - [Rounding](#rounding)
 - [Directions and arrows](#directions-and-arrows)
@@ -15,7 +16,59 @@ This guide follows the kit: when a function is added or changed, the guide chang
 - [Lists, routes as text, small maps, tours](#lists-routes-as-text-small-maps-tours)
 - [Games that fail: @xrun](#games-that-fail-xrun)
 - [Debug copies](#debug-copies)
-- [Number words: eng_card](#number-words-eng_card)
+- [Number words and primes: the _nums sheet](#number-words-and-primes-the-_nums-sheet)
+
+## How the kit is put together
+
+The kit has three kinds of names. Which kind a name is tells you how to use it.
+
+| Kind | Spelled | How you use it | Names |
+|---|---|---|---|
+| Function | `xname` | On its own: `xdist("C3", "F5")` | `xround` `xdir` `xarrow` `xcol` `xdist` `xhit` `xpath` `xchars` `xnums` `xroman` `xapprox` `xblank` `xflat` `xmoves` `xgrid` `xtour` `xrun` `xdebug` |
+| Class | `XName` | You make an object once, then call its methods after a dot: `maze = XMap(...)`, then `maze.find("#")` | `XAd` `XRng` `XMap` `XCosts` |
+| Ready-made value | `XNAME` | You read it, or set it | `XARROWS` `X4` `X8` `XWORDS` `XALT` `XSEEN` `XKNIGHT` `XHEX` `XBUDGET` `XBEGAN` `XDEPTH` `XPRINTS` |
+
+A name with a dot in front of it in this guide, like `.costs` or `.near`, is a method: it exists only on an object of its class, so you write `maze.costs("C3")` and never `costs("C3")`. `XStop` is the error a debug copy raises when it has printed enough.
+
+The four classes:
+
+| Class | What one object is | How you get one | What its methods give back |
+|---|---|---|---|
+| [`XAd`](#cell-addresses-and-ranges) | One cell address | `XAd("C3")`. You seldom need to: see below | An `XAd`, or a list of them |
+| [`XRng`](#cell-addresses-and-ranges) | One range | `XRng("B4:C5")` | An `XRng`, or a list of `XAd` |
+| [`XMap`](#maps) | A block of cells that knows where it sits on the sheet | `XMap(xl("$C$3:$F$5"), "C3")`. Setup writes this line for each map it finds | Values, `XAd`s, lists of `XAd`, new `XMap`s, and from `.costs` an `XCosts` |
+| [`XCosts`](#routes-and-regions-on-a-map) | The result of a route search: the least cost to every place reached | You never make one yourself. `maze.costs(...)` and `xpath(...)` give you one | Costs as numbers, and routes as lists |
+
+### An address can be text, a tuple or an XAd
+
+Wherever the kit asks for an address (the arguments named `spot`, `start`, `goal`, `avoid`, `first`, `second` and `origin`), you can give any of these:
+
+- text as the sheet writes it: `"C5"`, and also `"$C$5"` or `"Case!C5"`
+- a tuple `(row, col)`: `(5, 3)`. The row comes first, as in numpy, so this is not (x, y)
+- an `XAd`
+
+So you never have to wrap an address yourself. What the kit gives back is always an `XAd`, which prints as `C5` and still works as the tuple `(5, 3)`.
+
+```python
+maze = XMap([["S", ".", "#", "."],
+             [".", ".", "#", "."],
+             [".", ".", ".", "E"]], "C3")
+maze["C5"], maze[(5, 3)], maze[XAd("C5")]       # → ('.', '.', '.')
+maze.near("C5") == maze.near((5, 3)) == maze.near(XAd("C5"))    # → True
+spot = maze.find("E")[0]
+spot, type(spot).__name__                       # → (F5, 'XAd')
+spot == "F5", spot == (5, 6), spot.row, spot.col    # → (True, True, 5, 6)
+```
+
+Text works for looking up in a map, in an `XCosts`, and in a list. Only a plain Python set or dictionary that you made yourself with `XAd`s in it needs a tuple or an `XAd`:
+
+```python
+seen = {XAd("C5")}
+"C5" in seen, (5, 3) in seen, XAd("C5") in seen     # → (False, True, True)
+"C5" in [XAd("C5")]                                 # → True
+```
+
+The same goes for ranges: `"D3:E4"`, the tuple `(top, left, bottom, right)` or an `XRng`.
 
 ## Tables: copy-on-write
 
@@ -113,7 +166,13 @@ spot.near(diag=0)           # → [C2, B3, D3, C4]
 spot.walk("→→↓")            # → [C3, D3, E3, E4]
 ```
 
-`near(size=1, diag=1)` lists the addresses around a cell: `diag=1` is a square, `diag=0` a diamond, `size` how far out. Addresses off the top or left of the sheet are left out.
+The methods of an `XAd` know nothing about a map. They work on the sheet as a whole:
+
+- `.go(way, steps=1)` gives the address `steps` away. `spot + way` is one step.
+- `.near(size=1, diag=1)` lists the addresses around a cell: `diag=1` is a square, `diag=0` a diamond, `size` how far out. Addresses off the top or left of the sheet are left out.
+- `.walk(moves)` lists the addresses visited following a route, starting with the cell itself. Nothing stops it.
+
+An `XMap` has methods with the same three names that take the address as their first argument and stay on the map: see [Maps](#maps).
 
 `xdist(first, second, diag=1)` is the distance between two addresses or two points: `diag=1` counts a diagonal step as one (chessboard), `0` counts rows plus columns (taxicab), `-1` is the straight line.
 
@@ -199,9 +258,11 @@ maze.ray("C3", "→", stop="#")       # → [D3]
 maze.ray("C3", "→", stop="#", last=True)    # → [D3, E3]
 ```
 
-- `.near(spot, size=1, diag=1)` is `XAd.near` without the cells off the map.
-- `.go(spot, way, steps=1, wrap=False)` gives the address `steps` away, or `None` off the map. `wrap=True` comes back in on the other side.
-- `.ray(spot, way, stop=None, last=False)` lists the cells from the next one out to the edge. It stops before the first value that is in `stop` or passes `stop(value)`; `last=True` keeps that cell.
+All three are methods of the map, and `spot` can be text, a tuple or an `XAd`:
+
+- `.near(spot, size=1, diag=1)` gives a list of `XAd`: the cells around `spot` that are on the map. It looks only at where the cells are, never at what they hold, so a wall is a neighbour too. It is `XAd.near` without the cells off the map.
+- `.go(spot, way, steps=1, wrap=False)` gives one `XAd`, the address `steps` away, or `None` off the map. `wrap=True` comes back in on the other side.
+- `.ray(spot, way, stop=None, last=False)` gives a list of `XAd`: the cells from the next one out to the edge. It stops before the first value that is in `stop` or passes `stop(value)`; `last=True` keeps that cell.
 
 Turning, mirroring and sliding give new maps with the same top-left address:
 
@@ -230,32 +291,69 @@ xhit("#~", "#"), xhit(["Water", "Rock"], "Water"), xhit(lambda value: value > 3,
 
 ## Routes and regions on a map
 
-`.costs(start, ...)` gives the least cost from `start` to every cell that can be reached. The result works like a dictionary that takes addresses as text or tuples.
+Four more methods of `XMap` move over the map by what the cells hold. With `.near` from the section above, these are the ones that are easy to mix up:
+
+| You write | What it does | What you get |
+|---|---|---|
+| `maze.near("C3")` | Looks one step around a cell. Checks nothing but the edge of the map | A list of `XAd` |
+| `maze.walk("C3", "→→↓")` | Follows a route that you give, move by move | A list of `XAd`: the cells visited, in order |
+| `maze.costs("C3", block="#")` | Searches for the cheapest way from a start to every cell it can reach | An `XCosts` |
+| `maze.fill("D3")` | Finds every cell joined to one cell through the same value | A list of `XAd` |
+| `maze.groups("#")` | Finds every connected region | A list of lists of `XAd` |
+
+Three words look alike here and are different things:
+
+- `.costs(...)` is the method that runs the search.
+- `XCosts` is the class of what `.costs` gives back. You never write `XCosts(...)` yourself.
+- `cost=` is one argument of `.costs`. It says what a single step costs.
+
+### .costs and its result
 
 ```python
-far = maze.costs("C3", block="#")
-far["F5"]                   # → 5
-far.route("F5")             # → [C3, D3, D4, D5, E5, F5]
-"E3" in far                 # → False
-far.get("E3", -1)           # → -1
-len(far)                    # → 10
-far.nearest(["F3", "F5"])   # → F5
-maze.costs("C3", block="#", diag=1)["F5"]       # → 3
-maze.costs("C3", only="S.E", avoid=["D4"]).route("F5")      # → [C3, C4, C5, D5, E5, F5]
+reach = maze.costs("C3", block="#")
+type(reach).__name__        # → 'XCosts'
+reach["F5"]                 # → 5
+reach.route("F5")           # → [C3, D3, D4, D5, E5, F5]
+"E3" in reach               # → False
+reach.get("E3", -1)         # → -1
+len(reach)                  # → 10
+reach.nearest(["F3", "F5"]) # → F5
 ```
+
+`reach` is only a name chosen for this guide. The object is an `XCosts`: a dictionary with one entry per cell that can be reached, the address as its key and the least cost of getting there as its value. On top of what a dictionary does, it takes addresses as text or tuples and has three methods:
+
+| On the result | What it gives |
+|---|---|
+| `reach["F5"]` | The least cost to F5, as a number. An error if F5 cannot be reached |
+| `reach.get("F5", default)` | The same, or `default` if F5 cannot be reached |
+| `"F5" in reach` | Whether F5 can be reached |
+| `len(reach)`, `list(reach)`, `reach.items()` | As for any dictionary. The keys are `XAd`s, and the start is among them at cost 0 |
+| `reach.route("F5")` | The cells on the cheapest way from the start to F5, both ends included, as a list of `XAd`. The number of steps is `len(...) - 1` |
+| `reach.nearest(["F3", "F5"])` | The one of several goals that is cheapest to reach, as an `XAd`, or `None` if none can be reached |
+| `reach.prev` | A plain dictionary with the step before each cell on its cheapest way |
+| `reach.key("F5")` | How it reads a key: address text becomes an `XAd`, anything else stays as it is |
+
+One call to `.costs` answers every question from the same start, so keep the result in a variable when a level asks about several goals.
+
+The arguments of `.costs(start, goal=None, block=None, only=None, cost=None, diag=0, avoid=(), ways=None)`:
 
 | Argument | What it does |
 |---|---|
-| `start` | One address, or a list of them |
-| `goal` | An address you may enter whatever it holds |
+| `start` | One address, or a list of them (then the cost is from whichever start is nearest) |
+| `goal` | An address you may enter whatever it holds. It does not end the search |
 | `block` | Values you cannot enter |
 | `only` | The only values you can enter |
-| `avoid` | Addresses you cannot enter |
+| `avoid` | A list of addresses you cannot enter |
 | `diag` | `0` for 4 directions, `1` for 8, `-1` for 8 with a diagonal step costing 1.414 |
 | `ways` | Your own directions: a text of arrows, a list of codes, or `XKNIGHT` or `XHEX` |
-| `cost` | `None` for 1 a step, `"in"` for the number in the cell entered, or your own `cost(a, b, way)`, which gives a number, or `None` for no entry |
+| `cost` | `None` for 1 a step, `"in"` for the number in the cell entered, or your own function `cost(a, b, way)`, which gives a number, or `None` for no entry. `a` and `b` are the `XAd`s of the cell you leave and the cell you enter, `way` the step as `(down, right)` |
+
+`block`, `only` and `avoid` do not apply to the start. `block` and `only` take what [`xhit`](#maps) takes: a text of single characters, a list or set of values, or a test.
 
 ```python
+maze.costs("C3", block="#", diag=1)["F5"]       # → 3
+maze.costs("C3", only="S.E", avoid=["D4"]).route("F5")      # → [C3, C4, C5, D5, E5, F5]
+maze.costs(["C3", "F3"], block="#")["F4"]       # → 1
 hills = XMap([[1, 9, 1],
               [1, 9, 1],
               [1, 1, 1]])
@@ -265,25 +363,26 @@ hills.costs("A1", ways=XKNIGHT)["C2"]   # → 1
 hills.costs("A1", ways="→↓")["C3"]      # → 4
 ```
 
-The result is an `XCosts`: `far[state]`, `far.get(state, default)`, `state in far`, `far.route(goal)` for the states on the way, and `far.nearest(goals)` for the cheapest of several goals (or `None`). `far.key(text)` is how it reads an address, and `far.prev` holds the step before each state.
-
-The other three:
+### .walk, .fill and .groups
 
 ```python
-maze.fill("D3")             # → [D3, C4, D4, C5, D5, E5]
 maze.walk("C3", "→→↓↓", block="#")      # → [C3, D3, D4, D5]
 maze.walk("C3", "→→↓↓", block="#", stop=True)   # → [C3, D3]
+maze.walk("C3", "R2 D2")[-1]            # → E5
+maze.fill("D3")             # → [D3, C4, D4, C5, D5, E5]
 maze.groups("#")            # → [[E3, E4]]
 [len(group) for group in maze.groups()]     # → [6, 2, 2, 1, 1]
 ```
 
-- `.fill(spot, diag=0)` lists every address joined to `spot` through cells with the same value.
-- `.walk(spot, moves, block=None, only=None, wrap=False, stop=False)` lists the addresses visited, starting with `spot`. A move off the map or into a blocked cell is skipped; `stop=True` ends the walk there.
-- `.groups(what=None, diag=0, same=True)` lists the connected regions, biggest first. `what` picks the cells that count (every cell that is not blank if left out). `same=False` joins neighbours whatever they hold.
+- `.walk(spot, moves, block=None, only=None, wrap=False, stop=False)` gives a list of `XAd`: the addresses visited, starting with `spot`. `moves` is a route in any spelling that [`xmoves`](#lists-routes-as-text-small-maps-tours) reads. A move off the map or into a blocked cell is skipped; `stop=True` ends the walk there. It searches for nothing: it goes where the moves say. `XAd("C3").walk(moves)` is the same without a map, so nothing blocks it.
+- `.fill(spot, diag=0)` gives a list of `XAd`: every address joined to `spot` through cells with the same value, `spot` included.
+- `.groups(what=None, diag=0, same=True)` gives a list of regions, biggest first, each a list of `XAd`. `what` picks the cells that count (every cell that is not blank if left out). `same=False` joins neighbours whatever they hold.
 
 ## Routes between anything
 
-`xpath(start, step)` is the search under `.costs`, for when a state is more than a cell: a cell and a key, a cell and a direction, a tuple of anything. Here a state is a floor and whether you hold the key, which takes 3 minutes to pick up on floor 2. `step(state)` gives `(next state, cost)` pairs.
+`xpath(start, step)` is a function on its own, with no map. It is the search that `.costs` runs, for when a state is more than a cell: a cell and a key, a cell and a direction, a tuple of anything. It gives back an `XCosts`, the same kind of result as `.costs`, with your states as its keys.
+
+`step` is a function that you write: `step(state)` gives `(next state, cost)` pairs. Here a state is a floor and whether you hold the key, which takes 3 minutes to pick up on floor 2.
 
 ```python
 def step(state):
@@ -292,10 +391,11 @@ def step(state):
         yield (floor + 1, has_key), 1
     if floor == 2 and not has_key:
         yield (floor, True), 3
-far = xpath((0, False), step)
-far[(5, False)]             # → 5
-far[(5, True)]              # → 8
-far.route((5, True))        # → [(0, False), (1, False), (2, False), (2, True), (3, True), (4, True), (5, True)]
+reach = xpath((0, False), step)
+type(reach).__name__        # → 'XCosts'
+reach[(5, False)]           # → 5
+reach[(5, True)]            # → 8
+reach.route((5, True))      # → [(0, False), (1, False), (2, False), (2, True), (3, True), (4, True), (5, True)]
 ```
 
 `start` may be a list of states. A cost of `None` means no move, and costs cannot be negative.
@@ -341,11 +441,10 @@ xgrid("a,b,c,d").a.tolist()         # → [['a', 'b'], ['c', 'd']]
 - `xgrid(text, rows=";", cols=",")` makes a map from one text. With no row mark, the cells fill a square. Numbers become numbers.
 - `XKNIGHT` and `XHEX` are sets of steps for `.costs(ways=...)`: the eight knight moves, and the six neighbours on a hex grid drawn with every other cell.
 
-`xtour(stops, far, start=None, end=None)` finds the shortest way to visit every stop, by trying every order. Keep it to about 9 stops. `far(a, b)` gives a distance, or `far[a][b]` does.
+`xtour(stops, dist, start=None, end=None)` finds the shortest way to visit every stop, by trying every order, and gives `(length, order)`. Keep it to about 9 stops. `dist` is a function `dist(a, b)` that gives the distance between two stops, or a table or dictionary read as `dist[a][b]`. The stops are used as you give them, so with `xdist` they can be text.
 
 ```python
-stops = [XAd("B2"), XAd("F2"), XAd("B6")]
-xtour(stops, lambda a, b: xdist(a, b, 0), start=XAd("A1"))     # → (14, [A1, B2, F2, B6])
+xtour(["B2", "F2", "B6"], lambda a, b: xdist(a, b, 0), start="A1")     # → (14, ['A1', 'B2', 'F2', 'B6'])
 ```
 
 ## Games that fail: @xrun
@@ -365,27 +464,42 @@ The first failure prints the lines that led to it, and later ones print one line
 
 Ctrl+Shift+Q writes a debug copy of the Python cell you are on. The copy prints every step of every function in the cell and any error. It starts with `print = xdebug(globals())` and ends with `print.restore()`, both written for you. Until that last line, the copy works on copies of your variables, so it cannot change the answers of the cells below it.
 
+In a level cell, the copy runs the example only: everything under the heading `#Other Games` is turned into comments, so the 20 games do not print their steps too.
+
 `XPRINTS` is how many prints a debug copy shows before it stops (500). A helper function goes quiet after a fifth of that, until the level function prints again. Set `XPRINTS = 2000` in the debug copy to see more.
 
-## Number words: eng_card
+## Number words and primes: the _nums sheet
 
-This one is not in the kit. The macro `create_eng_card_sheet` (Alt+F8) adds a sheet named `eng_card` straight after Prep:
+This one is not in the kit. The template carries a hidden sheet named `_nums`, and every workbook Setup makes has it too. It holds plain values, written when the template is built, so nothing is looked up online.
 
-| Cell | What it holds |
-|---|---|
-| A1 | `=SEQUENCE(500)` |
-| B1 | `=TEXTBEFORE(LOWER(TRANSLATE(BAHTTEXT(A1#),"th","en"))," baht")` |
-| C1 | Python: the Series `eng_card` |
+| Column | Heading | Holds | 101 | 1234 |
+|---|---|---|---|---|
+| A | `n` | 1 to 10000 | 101 | 1234 |
+| B | `american` | The cardinal number, American style | one hundred one | one thousand two hundred thirty-four |
+| C | `british` | The cardinal number, British style, with "and" | one hundred and one | one thousand two hundred and thirty-four |
+| D | `ordinal` | The ordinal number, American style | one hundred first | one thousand two hundred thirty-fourth |
+| E | `prime` | `P` for a prime, `C` for a composite, empty for 1 | P | C |
+
+Row 1 holds the headings, so the number n is in row n + 1. The words are in lower case, with a hyphen in twenty-one to ninety-nine and no commas.
+
+Setup ends the yellow cell with a line that loads the sheet, as a comment. Take away the first `#` when a case needs it:
 
 ```python excel
-eng_card[21]                                    # 'twenty-one'
-words = pd.Series(eng_card.index, eng_card.values)
+nums = xl("_nums!$A$1:$E$10001", headers=True).set_index("n")
+
+nums.american[21]                               # 'twenty-one'
+nums.british[342]                               # 'three hundred and forty-two'
+nums.ordinal[12]                                # 'twelfth'
+nums.prime[97] == "P"                           # True
+nums.index[nums.prime == "P"][:5].tolist()      # [2, 3, 5, 7, 11]
+words = pd.Series(nums.index, nums.american)    # the other way round
 words["forty-two"]                              # 42
-eng_card.str.len().idxmax()                     # the number with the longest name
+nums.american.str.len().idxmax()                # the number with the longest name
 ```
 
 Good to know:
 
-- `TRANSLATE` is an online Excel function. It sends the Thai words to Microsoft's translation service, which is a machine translation model, and the cells show `#BUSY!` for about half a minute. It is the only thing in the template that goes online, and it happens only when you run this macro. Check that your competition's rules allow it.
-- The service decides the spelling. Tens and units are joined with a hyphen. A few numbers come back with "and" ("one hundred and one") and most without ("one hundred four"). When you compare with a case's text, `text.replace(" and ", " ")` on both sides removes the difference.
-- The sheet sits before the Case sheet because Python cells run sheet by sheet in tab order. Leave it there, or the level cells run before `eng_card` exists.
+- It is 50,000 cells, so Setup leaves it out until you ask for it. In a test, a cell that loaded it took about 4 seconds.
+- From a formula the sheet works like any other: `=XLOOKUP(21,_nums!A:A,_nums!B:B)`. To see it, right-click a sheet tab and choose Unhide.
+- A case may spell numbers another way ("one thousand, two hundred"). Check the case's own example before you trust either column.
+- `nums.prime[1]` is `None`, not `"C"`: 1 is neither.

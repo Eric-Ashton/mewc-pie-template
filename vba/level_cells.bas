@@ -253,39 +253,45 @@ End Sub
 Private Function level_code(ByVal n As Long) As String
     Dim lvl As LevelRows, names() As String, i As Long, width As Long
     Dim fn As String, code As String, args As String, letters As String, each_game As String
-    Dim example As Long, example_end As Long
+    Dim example As Long, example_end As Long, reads As String, label As String
 
     lvl = levels(n)
     fn = "l" & n
     example = IIf(lvl.first_example > 0, lvl.first_example, lvl.first_game)
     example_end = IIf(lvl.first_example > 0, lvl.last_example, lvl.first_game)
-    code = "#Level " & n & vbLf & inline_code(n)
+    label = IIf(lvl.first_example > 0, "Example", "Game")
 
     width = IIf(lvl.whole_block, lvl.cols(lvl.col_count) - lvl.cols(1) + 1, lvl.col_count)
     If name_inputs(lvl, width, names) Then
         For i = 1 To width
-            code = code & names(i) & " = xl(""" & column_letter(lvl.cols(i)) & example & """)" & vbLf
+            reads = reads & names(i) & " = xl(""" & absolute_ref(column_letter(lvl.cols(i)) & example) & """)" & vbLf
             args = args & IIf(i > 1, ", ", "") & names(i)
             letters = letters & IIf(i > 1, ",", "") & Mid$("xyz", i, 1)
         Next i
         each_game = fn & "(" & letters & ") for " & letters & " in "
     Else
-        code = code & "row = xl(""" & input_range(lvl, example, example) & """).values[0]" & vbLf
+        reads = reads & "row = xl(""" & absolute_ref(input_range(lvl, example, example)) & """).values[0]" & vbLf
         args = "row"
         width = 0           ' one argument, but read as rows
         each_game = fn & "(x) for x in "
     End If
 
-    code = code & vbLf & "@xrun" & vbLf & "def " & fn & "(" & args & "):" & vbLf & "    return " & vbLf
+    ' The function first, then the example, then the games. A debug copy leaves out
+    ' everything under OTHER_GAMES, so that heading must stay as it is.
+    code = "#Level " & n & vbLf & inline_code(n) & _
+           "@xrun" & vbLf & "def " & fn & "(" & args & "):" & vbLf & "    return " & vbLf & vbLf
     If example_end > example Then
-        code = code & "print([" & each_game & inputs_read(lvl, width, example, example_end) & "])" & vbLf
+        code = code & "#" & label & "s" & vbLf & reads & _
+               "examples" & n & " = " & inputs_read(lvl, width, example, example_end) & vbLf & _
+               "print(f""" & label & " Answers: {[" & each_game & "examples" & n & "]}"")" & vbLf
     Else
-        code = code & "print(" & fn & "(" & args & "))" & vbLf
+        code = code & "#" & label & "1" & vbLf & reads & _
+               "print(f""" & label & "1 Answer: {" & fn & "(" & args & ")}"")" & vbLf
     End If
 
     each_game = Replace(each_game, fn & "(", "xround(" & fn & "(", 1, 1)
     each_game = Replace(each_game, ") for ", ")) for ", 1, 1)
-    level_code = code & vbLf & _
+    level_code = code & vbLf & OTHER_GAMES & vbLf & _
         "games" & n & " = " & inputs_read(lvl, width, lvl.first_game, lvl.last_game) & vbLf & _
         "ans" & n & " = [" & each_game & "games" & n & "]" & vbLf & _
         "ans" & n
@@ -315,12 +321,12 @@ Private Function inputs_read(ByRef lvl As LevelRows, ByVal width As Long, _
                              ByVal first_row As Long, ByVal last_row As Long) As String
     Dim i As Long
     If width = 1 Then
-        inputs_read = "xl(""" & column_range(lvl.cols(1), first_row, last_row) & """)[0]"
+        inputs_read = "xl(""" & absolute_ref(column_range(lvl.cols(1), first_row, last_row)) & """)[0]"
     ElseIf width = 0 Or lvl.whole_block Then
-        inputs_read = "xl(""" & input_range(lvl, first_row, last_row) & """).values"
+        inputs_read = "xl(""" & absolute_ref(input_range(lvl, first_row, last_row)) & """).values"
     Else
         For i = 1 To width
-            inputs_read = inputs_read & IIf(i > 1, ", ", "") & "xl(""" & column_range(lvl.cols(i), first_row, last_row) & """)[0]"
+            inputs_read = inputs_read & IIf(i > 1, ", ", "") & "xl(""" & absolute_ref(column_range(lvl.cols(i), first_row, last_row)) & """)[0]"
         Next i
         inputs_read = "list(zip(" & inputs_read & "))"
     End If
@@ -365,7 +371,7 @@ Public Function argument_name(ByVal header As String) As String
     If used = 0 And count > 0 Then name = words(count)  ' "From" and "To" on their own
     If used <= 1 Then name = swap_word(name, SWAPS)
     If name Like "#*" Then Exit Function                ' 365 or 4x4
-    If in_list(name, NOT_NAMES) Or name Like "l#" Or name Like "games#" Or name Like "ans#" Then name = name & "_in"
+    If in_list(name, NOT_NAMES) Or name Like "l#" Or name Like "games#" Or name Like "ans#" Or name Like "examples#" Then name = name & "_in"
     argument_name = name
 End Function
 

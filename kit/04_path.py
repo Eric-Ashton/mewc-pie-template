@@ -36,4 +36,4 @@ def xpath(start, step):
     far.prev = prev
     return far
 
-"""def xpath(start, step):   gives XCosts: far[state], far.get(state, default), far.route(goal), far.nearest(goals)"""
+"""def xpath(start, step):   gives an XCosts, as XMap.costs does: reach[state], reach.get(state, default), reach.route(goal), reach.nearest(goals)"""

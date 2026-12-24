@@ -15,6 +15,8 @@ Option Explicit
 
 Public Const PY_FORMULA_LIMIT As Long = 8192
 Public Const KIT_FIRST_CELL As String = "A36"
+' The heading over the part of a level cell that plays the games. A debug copy leaves that part out.
+Public Const OTHER_GAMES As String = "#Other Games"
 
 Private Const PY_OPEN As String = "=PY("""
 
@@ -33,6 +35,22 @@ Public Sub write_python_cell(ByVal target As Range, ByVal code As String, _
     End If
     target.Cells(1, 1).Formula2 = formula
 End Sub
+
+' "I59:I78" as "$I$59:$I$78". Every xl() the template writes is absolute, so a Python
+' cell that is copied to another place still reads the same cells.
+Public Function absolute_ref(ByVal address As String) As String
+    Dim i As Long, c As String, before As String
+    For i = 1 To Len(address)
+        c = Mid$(address, i, 1)
+        If c Like "[A-Za-z]" Then
+            If Not before Like "[A-Za-z$]" Then absolute_ref = absolute_ref & "$"
+        ElseIf c Like "#" Then
+            If before Like "[A-Za-z]" Then absolute_ref = absolute_ref & "$"
+        End If
+        absolute_ref = absolute_ref & c
+        before = c
+    Next i
+End Function
 
 Public Function read_python_cell(ByVal target As Range) As String
     Dim formula As String, last_quote As Long

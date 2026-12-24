@@ -293,9 +293,9 @@ Public Function address_of(ByVal r0 As Long, ByVal c0 As Long, ByVal r1 As Long,
     address_of = column_name(c0) & r0 & ":" & column_name(c1) & r1
 End Function
 
-' A range as xl() wants it, in double quotes. The case sheet needs no sheet name.
+' A range as xl() wants it, in double quotes and absolute. The case sheet needs no sheet name.
 Private Function xl_range(ByVal sheet As Long, ByVal address As String, Optional ByVal copied As Long = 0) As String
-    xl_range = """" & Replace(sheet_prefix(sheet, copied), """", "\""") & address & """"
+    xl_range = """" & Replace(sheet_prefix(sheet, copied), """", "\""") & absolute_ref(address) & """"
 End Function
 
 Private Function sheet_prefix(ByVal sheet As Long, ByVal copied As Long) As String
@@ -600,6 +600,8 @@ Public Sub write_setup_code(ByVal target As Range)
         End If
     Next k
     If n = 0 Then code = code & vbLf & "print(""No tables or maps found"")"
+    more = nums_line(target.Worksheet.Parent)       ' a comment: the number words are loaded only when wanted
+    If Len(more) > 0 Then code = without_last_gap(code) & vbLf & vbLf & more
     Call write_yellow_cell(cell, code)
 End Sub
 

@@ -52,7 +52,8 @@ Public Function sync_template(ByVal repo As String, Optional ByVal remove_old As
     Application.Calculation = xlCalculationManual       ' or every kit cell runs the whole kit
     report = "From " & repo & branch_note(repo) & vbLf & vbLf
     report = report & sync_vba(repo & "\vba\", remove_old) & vbLf
-    report = report & sync_kit(repo & "\kit\") & vbLf & vbLf
+    report = report & sync_kit(repo & "\kit\") & vbLf
+    report = report & sync_nums() & vbLf & vbLf
     If did_change Then
         report = report & "Nothing is saved yet. Save the template and open it again, so that its shortcuts work."
     ElseIf InStr(report, OUT_OF_DATE) = 0 Then
@@ -222,6 +223,24 @@ Private Function list_or_none(ByVal what As String, ByVal names As String) As St
     Dim count As Long
     count = Len(names) - Len(Replace(names, ",", ""))
     list_or_none = count & " " & what & IIf(count > 0, " (" & Mid$(names, 3) & ")", "") & ", "
+End Function
+
+' ---- the number sheet --------------------------------------------------------
+
+' Writes the hidden sheet _nums when the template has none. Through Application.Run,
+' for the reason given at sync_kit.
+Private Function sync_nums() As String
+    Dim sheet As Object
+    On Error Resume Next
+    Set sheet = ThisWorkbook.Worksheets("_nums")
+    On Error GoTo 0
+    If Not sheet Is Nothing Then
+        sync_nums = "Numbers: the sheet _nums is there"
+    Else
+        Application.Run "'" & Replace(ThisWorkbook.name, "'", "''") & "'!write_nums_sheet"
+        did_change = True
+        sync_nums = "Numbers: wrote the sheet _nums"
+    End If
 End Function
 
 ' ---- the Python kit ----------------------------------------------------------

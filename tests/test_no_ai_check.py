@@ -14,12 +14,10 @@ class NoAiCheck(unittest.TestCase):
                      'r.Formula2 = "=TRANSLATE(A1,""th"",""en"")"', 'r.Formula2 = "=LOWER(TRANSLATE(BAHTTEXT(A1#),""th"",""en""))"'):
             self.assertTrue(list(check.vba_problems("t", line)), line)
 
-    def test_translate_only_for_the_number_words(self):
+    def test_no_module_may_write_an_online_function(self):
         line = 'sheet.Range("B1").Formula2 = "=TEXTBEFORE(LOWER(TRANSLATE(BAHTTEXT(A1#),""th"",""en"")),"" baht"")"'
-        self.assertFalse(list(check.vba_problems("number_words.bas", line)))
-        self.assertTrue(list(check.vba_problems("level_cells.bas", line)))
-        self.assertTrue(list(check.vba_problems("number_words.bas", 'r.Formula2 = "=TRANSLATE(A1,""en"",""fr"")"')))
-        self.assertTrue(list(check.vba_problems("number_words.bas", 'r.Formula2 = "=COPILOT(""x"")"')))
+        for module in ("number_words.bas", "number_sheet.bas", "level_cells.bas"):
+            self.assertTrue(list(check.vba_problems(module, line)), module)
 
     def test_vba_that_may_pass(self):
         for line in ('Set x = CreateObject("Scripting.Dictionary")', "x = 1 ' Shell this", "Dim c As New Collection", "x = shell_count + 1"):

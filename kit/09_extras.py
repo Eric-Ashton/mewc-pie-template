@@ -54,9 +54,9 @@ def xgrid(text, rows=";", cols=","):
         lines = [lines[0][i * size:(i + 1) * size] for i in range(size)]
     return XMap(lines)
 
-def xtour(stops, far, start=None, end=None):
-    """Shortest way to visit every stop, as (length, order). far(a, b) gives a distance, or far[a][b] does. start / end pin the first and last stops."""
-    dist = far if callable(far) else lambda here, there: far[here][there]
+def xtour(stops, dist, start=None, end=None):
+    """Shortest way to visit every stop, as (length, order). dist(a, b) gives a distance, or dist[a][b] does. start / end pin the first and last stops."""
+    table, dist = dist, dist if callable(dist) else lambda here, there: table[here][there]
     best = None
     for order in itertools.permutations(stops):
         order = ([start] if start is not None else []) + list(order) + ([end] if end is not None else [])
@@ -77,5 +77,5 @@ XAd.walk = _steps
 def xflat(*things):
 def xmoves(route):
 def xgrid(text, rows=";", cols=","):
-def xtour(stops, far, start=None, end=None):   gives (length, order)
+def xtour(stops, dist, start=None, end=None):   gives (length, order)
 XAd:   .walk(moves)"""
