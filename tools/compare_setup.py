@@ -113,7 +113,9 @@ def compare(practice, runs, show_names):
                     print(f"{short} {address}: {a_names} | {b_names}")
             elif code.startswith("#Bonus"):
                 total["sample bonuses"] += 1
-                total["sample bonuses that match"] += got.get(address, "").strip() == code.strip()
+                # Since v0.6 a bonus cell also prints its name, which the practice templates lack
+                mine = re.sub(r'\nprint\(".*"\)\s*$', "", got.get(address, "").strip())
+                total["sample bonuses that match"] += mine == code.strip()
             else:
                 total["setup cells"] += 1
                 total["setup cells in place"] += address in got

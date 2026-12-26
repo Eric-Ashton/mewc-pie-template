@@ -5,7 +5,8 @@ Attribute VB_Name = "level_cells"
 '
 '   record_levels       Where each level's header, examples, games and inputs are.
 '   write_setup_cell    The yellow cell above Level 1.
-'   write_level_cells   One skeleton per level, in column E on its first game row.
+'   write_level_cells   One skeleton per level, in column E on its first game row, and
+'                       the positions 0, 1, 2 above the headers of a level read as rows.
 '   write_bonus_block   The bonuses again below the last level, each with its own cell.
 '   cut_score_ranges    Stops the Current Score counting the bonuses twice.
 '   argument_name       A Python name from a column header.
@@ -39,6 +40,7 @@ Private Const LONGEST_NAME As Long = 15
 Private Const SETUP_HEADING As String = "#Setup"
 Private Const SOLVE_HEADING As String = "#Solve"
 Private Const NOT_ROUNDED As String = " (unrounded)"   ' the example shows what the function returns
+Private Const INDEX_FILL As Long = 5296274      ' light green, RGB(146, 208, 80): the row indexes
 
 ' Header words that cannot be a Python name as they stand, or read badly as one.
 Private Const SWAPS As String = "|from=source|to=target|time=clock|row=row_n|column=col_n|range=area|type=kind|" & _
@@ -281,6 +283,7 @@ Public Sub write_level_cells()
                 answers.ClearContents
             End If
             write_python_cell answers.Cells(1, 1), level_code(n)
+            If takes_row(levels(n)) Then Call write_row_indexes(levels(n))
         End If
     Next n
     Exit Sub
@@ -354,6 +357,56 @@ Private Function example_rows(ByRef lvl As LevelRows, ByRef rows() As Long) As L
         If Right$(CStr(lvl.labels.Cells(r, 1).Value), 16) = "Example Question" Then n = n + 1: rows(n) = r
     Next r
     example_rows = n
+End Function
+
+' === Row indexes ==============================================================
+
+' True when the level's function takes one row, and not a name for each input.
+Private Function takes_row(ByRef lvl As LevelRows) As Boolean
+    Dim names() As String, width As Long
+    width = IIf(lvl.whole_block, lvl.cols(lvl.col_count) - lvl.cols(1) + 1, lvl.col_count)
+    takes_row = Not name_inputs(lvl, width, names)
+End Function
+
+' Such a level is solved with row[0], row[2] and so on, so the positions go in the row
+' above the headers: 0 over the first column that is read, counting every column up to
+' the last one, blank columns too. Light green with black text marks them as the
+' template's. No row is added and nothing is written over: a cell that holds something,
+' is merged or lies in a spill is skipped, and so is a row that belongs to a table.
+Private Sub write_row_indexes(ByRef lvl As LevelRows)
+    Dim r As Long, c As Long, label As String, side As Variant
+    r = lvl.header_row - 1
+    If r < 1 Then Exit Sub
+    label = CStr(lvl.labels.Cells(r, 1).Value)
+    If label Like "* Question" Or label Like "* Header" Or label = "Level Code" Or label = "Level Total" Then Exit Sub
+    For c = lvl.cols(1) To lvl.cols(lvl.col_count)
+        With lvl.sheet.Cells(r, c)
+            If is_free_cell(lvl.sheet.Cells(r, c)) Then
+                .NumberFormat = "0"
+                .Value = c - lvl.cols(1)
+                .Interior.Color = INDEX_FILL
+                .Font.Color = vbBlack
+                .Font.Bold = True
+                .HorizontalAlignment = xlCenter
+                .VerticalAlignment = xlCenter
+                For Each side In Array(xlEdgeLeft, xlEdgeTop, xlEdgeBottom, xlEdgeRight)
+                    .Borders(side).LineStyle = xlContinuous
+                    .Borders(side).Weight = xlThin
+                    .Borders(side).Color = vbBlack
+                Next side
+            End If
+        End With
+    Next c
+End Sub
+
+Private Function is_free_cell(ByVal cell As Range) As Boolean
+    Dim spilled As Boolean
+    If cell.MergeCells Then Exit Function
+    If Len(cell.Formula) > 0 Then Exit Function
+    On Error Resume Next            ' an Excel without dynamic arrays has no HasSpill
+    spilled = cell.HasSpill
+    On Error GoTo 0
+    is_free_cell = Not spilled
 End Function
 
 ' a, b, c for the examples of one level; past z they are numbered.
@@ -534,7 +587,7 @@ Public Sub write_bonus_block()
     For r = first_row To last_row
         If is_bonus_row(case_copy, r) Then
             ws.Cells(r + shift, 5).ClearContents
-            write_python_cell ws.Cells(r + shift, 5), "#" & Trim$(ws.Cells(r, 2).Text)
+            write_python_cell ws.Cells(r + shift, 5), bonus_code(ws.Cells(r, 2).Text)
             ws.Cells(r, 5).Formula = "=E" & (r + shift)
         End If
     Next r
@@ -557,12 +610,20 @@ Private Sub write_bonus_cells()
     For r = 1 To GetLastUsedRow(bonus_labels)
         If is_bonus_row(bonus_labels, r) Then
             bonus_worksheet.Cells(r, 5).ClearContents
-            write_python_cell bonus_worksheet.Cells(r, 5), "#" & Trim$(bonus_labels.Cells(r, 2).Text)
+            write_python_cell bonus_worksheet.Cells(r, 5), bonus_code(bonus_labels.Cells(r, 2).Text)
             n = n + 1
         End If
     Next r
     If n = 0 Then Call LogError(0, "No Bonus or Trivia rows on " & bonus_worksheet.Name & ".", "write_bonus_block")
 End Sub
+
+' A bonus cell starts with its name as a comment and prints that name. Excel keeps what
+' a cell printed last until a run prints something that shows, so without this line an
+' old message would stay in the editor after the code has changed.
+Private Function bonus_code(ByVal label As String) As String
+    label = Trim$(Replace(Replace(label, vbCr, " "), vbLf, " "))
+    bonus_code = "#" & label & vbLf & "print(""" & Replace(Replace(label, "\", "\\"), """", "\""") & """)"
+End Function
 
 Private Sub copy_rows(ByVal first_row As Long, ByVal last_row As Long, ByVal to_row As Long, ByVal last_col As Long)
     Dim r As Long

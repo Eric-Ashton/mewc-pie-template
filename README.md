@@ -24,7 +24,7 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `kit/*.py` | The Python kit. Each file is one Python cell on the Prep sheet, run in name order |
 | `vba/python_cells.bas` | Writes and reads Python cells from VBA, and loads the kit into a workbook |
 | `vba/setup_workbook_subs.bas` | The Setup button: imports the case, labels its rows, builds AG and Hints |
-| `vba/level_cells.bas` | Writes the Python cells for the levels and bonuses |
+| `vba/level_cells.bas` | Writes the Python cells for the levels and bonuses, and the row indexes above the headers of a level that is read as rows |
 | `vba/find_blocks.bas` | Finds the tables and maps on every sheet |
 | `vba/block_code.bas` | Names them and writes the Python that loads them |
 | `vba/colour_maps.bas` | Writes the meaning of the colours on a map in a copy of its sheet, because Python in Excel cannot read fills |
@@ -32,6 +32,7 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `vba/guess_and_check.bas`, `vba/gc_buttons.bas` | Guess-and-check: the next column of guesses from the score of the last one ([how it works](docs/guess-and-check.md)) |
 | `vba/table_maker.bas` | The level data table: a sheet that runs one Excel formula over every game of a level, with What-If Analysis |
 | `vba/number_sheet.bas` | Writes the hidden sheet `_nums`: number words and primes for 1 to 10,000 |
+| `vba/utility_subs.bas`, `vba/utility_functions.bas` | Utility macros and worksheet functions from the EFL template ([mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas)), such as `frequency_table`, `flood_fill`, `split_cols` and `get_color` |
 | `vba/sync_template_from_repo.bas` | Brings the VBA and the kit in the template up to date with this repo |
 | `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from: the published template will do |
 | `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA and kit with the repo |
@@ -41,7 +42,7 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `tools/kit_check.py` | Checks that every kit file compiles and fits in a cell |
 | `tools/vba_check.py` | Finds reserved and undeclared names in the VBA without opening Excel |
 | `tools/compile_check.ps1` | Compiles the VBA of a built template in a hidden Excel, and names the module and line of a compile error. Without it, Setup in a hidden Excel waits on a dialog nobody sees |
-| `tools/no_ai_check.py` | Checks that the VBA and the kit have no way to reach an AI model, the web or another program, apart from the one formula of the number-words macro |
+| `tools/no_ai_check.py` | Checks that the VBA and the kit have no way to reach an AI model, the web or another program |
 | `tools/guide_check.py` | Runs every example in the kit user guide and checks that no kit name is missing from it |
 | `tools/replay_solves.py` | Runs solved workbooks with the old and new kit and compares the answers |
 | `tests/` | Tests for the kit, the guide and the no-AI check |

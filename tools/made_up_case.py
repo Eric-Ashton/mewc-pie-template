@@ -260,7 +260,7 @@ def check_split(book, cells):
     if not any(sheet == "L1" and code.startswith("#Setup Data") for (sheet, _), code in cells.items()):
         wrong.append("the yellow cell is not on L1")
     bonus = sorted(code for (sheet, _), code in cells.items() if sheet == "B1-B2")
-    if bonus != ["#Bonus 1", "#Bonus 2"]:
+    if bonus != ['#Bonus 1\nprint("Bonus 1")', '#Bonus 2\nprint("Bonus 2")']:
         wrong.append(f"the bonus sheet holds {bonus}")
     names = book.sheetnames
     if names.index("B1-B2") != names.index("L3") + 1:
