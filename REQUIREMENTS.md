@@ -19,6 +19,7 @@ Eric Ashton · started Dec 15, 2026. This is a working document: it changes with
 | [Guess-and-check](docs/guess-and-check.md), from a cell on the Case sheet | Done: `vba/guess_and_check.bas` and `vba/gc_buttons.bas` |
 | Level data table, for solving a level with one Excel formula | Done: `vba/table_maker.bas` |
 | Number words and primes for 1 to 10,000, as the hidden sheet `_nums` (MAC-7) | Done: `vba/number_sheet.bas`, checked against `tools/nums_reference.py` |
+| The EFL template's utility macros and worksheet functions (MAC-8) | Done: `vba/utility_subs.bas` and `vba/utility_functions.bas`, copied from mewc-lambdas |
 | Sync module, which brings the template up to date with the repo | Done: `vba/sync_template_from_repo.bas` |
 | Publishing the template workbook as a GitHub release | Done: [v0.5](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.5), Dec 24, 2026 ([v0.4](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.4) was also Dec 24, [v0.3](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.3) Dec 18, [v0.2](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.2) Dec 17 and [v0.1](https://github.com/Eric-Ashton/mewc-pie-template/releases/tag/v0.1) Dec 16). `tools/check_template.py` checks the file first (REL-1 to REL-3) |
 
@@ -91,7 +92,7 @@ The run follows the order of `setup_workbook` in `setup_workbook_subs.bas`. Seve
 | 6 | Read colour keys and build copies of colour maps | None | New (COL requirements) |
 | 7 | Place the Python kit on Prep | None | New (PY-2). The kit travels with the template, so this is a check, not a build |
 | 8 | Write the yellow setup cell | None | New (SET requirements) |
-| 9 | Write one skeleton cell per level | `create_level_worksheets`, `align_level_worksheets` | Replaced (LVL requirements) |
+| 9 | Write one skeleton cell per level, and the row indexes above the headers of a level that is read as rows | `create_level_worksheets`, `align_level_worksheets` | Replaced (LVL requirements). The indexes are new in v0.6 (LVL-11) |
 | 10 | Copy the bonus block to the bottom, link it, add placeholders and check copies, and cut the Current Score ranges back | None | New (BON requirements) |
 | 11 | Build AG | `create_all_games_worksheet` | Reused, reading from the Case sheet only |
 | 12 | Build Hints | `create_hints_sheet` | Reused |
@@ -234,6 +235,7 @@ Added in v0.5 for Pick-A-Word and Ancient Scripts, the first two cases of Excel 
 | LVL-8 | The level's answer cells are emptied before the cell is written, and ErrorLog says so if they held anything, so the spill cannot be blocked | Must |
 | LVL-9 | A block whose scope is in-line in Level n is loaded in that level's cell, under its `#Setup` heading and above the function, with the same lines and `print` it would have had in the setup cell | Must |
 | LVL-10 | Every `xl()` that Setup writes, in the level cells and in the setup cell, is an absolute reference such as `xl("$I$59:$I$78")`. A cell that is copied to another place then still reads the same cells, and Excel still moves the reference when rows or columns are inserted. The address given to `XMap` as the map's first cell stays plain | Must |
+| LVL-11 | A level that gets the single `row` argument (LVL-3) also gets its positions written on its sheet, in the row right above the level's headers: 0 over the first column the cell reads, and one more for every column up to the last, blank columns included. The number over a header is then the index to use, as in `row[2]`. The cells are light green (RGB 146, 208, 80) with black bold text, centred, with a thin border, so they show as made by the template. No row is added and nothing is written over: a cell that holds a value or a formula, is part of a merged cell or lies in a spill is skipped, and so is the whole row when it is a row of a table (a header, an example, a game or a bonus). A title the author put in that row, such as "Cards in Hand" over the first of twelve columns, therefore keeps its cell and that column gets no number; where the title is wider than its column, the number in the next cell cuts it short on screen. A level with named arguments gets no such row | Must |
 
 ### Bonus block
 
@@ -242,7 +244,7 @@ Added in v0.5 for Pick-A-Word and Ancient Scripts, the first two cases of Excel 
 | BON-1 | Bonus rows are the rows above Level 1 whose label is "Bonus" or "Trivia" plus a number or letter, with points in D and an empty answer cell in E. A row with a name of its own ("Bronze Dial") counts too when it stands under a header with Points and Answer and has points in D and nothing in E ("Side Quest 1 (Easy)") | Must |
 | BON-2 | The bonus block, with its title and header rows, is copied in columns B to F with its formats to the bottom of the Case sheet, below the last level | Must |
 | BON-3 | Each answer cell at the top becomes a link to its copy: E33 holds `=E365` in 24 Hours of Le MEWC | Must |
-| BON-4 | Each answer cell in the bottom copy is a Python cell holding only a comment made from the case's own label: `#Bonus A` where the case says Bonus A, `#Bonus 1` where it says Bonus 1. All of them are then listed in the Python editor from the start. The cell and the link above it display None until the bonus is solved | Must |
+| BON-4 | Each answer cell in the bottom copy is a Python cell with two lines made from the case's own label: the comment `#Bonus A` and `print("Bonus A")` where the case says Bonus A, `#Bonus 1` and `print("Bonus 1")` where it says Bonus 1. All of them are then listed in the Python editor from the start. The print is there because the editor keeps what a cell printed last until a run prints something that shows ([What Excel does](#what-excel-does)): without it an old message would stay after the code has changed. A level cell needs no such line, because it prints its example answer. The cell and the link above it display None until the bonus is solved. Until v0.5 the cell held only the comment | Must |
 | BON-5 | The first check cell of the bottom copy holds a formula that spills the top check cells, `=F33:F37` in F365 for 24 Hours of Le MEWC. The bottom check cells carry the same format as the top ones, including the conditional format that draws the check and X icons | Must |
 | BON-6 | The bottom copy keeps the question text, so each bonus can be read where it is coded | Should |
 | BON-7 | When the bonuses have a sheet of their own, nothing is copied: the Python cells go in the answer cells of that sheet, and the sheet moves after the levels (SPLIT-5) | Must |
@@ -278,6 +280,7 @@ These are listed so the template is complete. They are built separately from the
 | MAC-5 | DebugPython, guess-and-check and the level data table do not call a LAMBDA | Must |
 | MAC-7 | The template carries a hidden sheet `_nums`, its last sheet, with plain values and no formulas: headings in row 1, then for n = 1 to 10,000 the number (A), the American cardinal "one hundred one" (B), the British cardinal "one hundred and one" (C), the American ordinal "one hundred first" (D), and `P` for a prime, `C` for a composite and nothing for 1 (E). Words are lower case, with a hyphen from twenty-one to ninety-nine and no commas. `write_nums_sheet` in `vba/number_sheet.bas` makes the words by rule, and the sync writes the sheet when the template has none. Setup carries it into every workbook and ends the setup cell with a commented-out line that loads it as the table `nums`. It replaces the `eng_card` macro of v0.3, which used Excel's online `TRANSLATE` | Should |
 | MAC-6 | The repo's text files are the source of truth for the template's VBA and kit. `sync_all` imports every module whose text differs and rewrites the kit on Prep if a cell differs. It asks before it removes a module the repo does not have, notes when the repo folder is not on main, says what changed, and saves nothing. It finds the repo by itself when the template is in `<repo>\template`. Elsewhere it asks once, and the folder is remembered on the computer, not in the workbook | Must |
+| MAC-8 | The template carries the EFL template's `utility_subs` and `utility_functions` as they are in mewc-lambdas. The macros, on Alt+F8: `write_background_color`, `frequency_table`, `frequency_table_by_char`, `tall_board`, `fill_color`, `flood_fill`, `convert_cse_to_dynamic`, `split_cols`, `split_rows`, `select_first_sheet` and `select_last_sheet`. The worksheet functions: `get_color`, `sheet_names`, `sheet_data`, `UNICODE_SPLIT` and `xconvert`. None of them calls a LAMBDA, goes online or starts another program, and Setup does not depend on them. No name in the two modules is also a name in another module of the template; `utility_subs` uses the template's own `SheetExists`, which is the same function as in the EFL template. They get no keyboard shortcut (MAC-2): Ctrl+Shift+Q, which runs `split_cols` in the EFL template, stays with DebugPython. The top of each file names the commit of mewc-lambdas it was copied from, and only that note and a few characters in comments differ, so a later change there can be copied over the file | Should |
 
 ### VBA modules
 
@@ -289,13 +292,13 @@ What happens to each module of the EFL template.
 | `formula_shortcuts` | Replaced by `debug_python`. The shortcut Ctrl+Shift+Q is stored with the macro itself, so every copy of the workbook has it. The four EFL shortcuts are removed |
 | `gc_buttons` | Kept. Its messages go through `gc_say`, so a test in hidden Excel does not wait for a click |
 | `guess_and_check` | Kept, and revised to start from the level selected on the Case sheet (MAC-3) |
-| `maze_solver_color` | Kept as backup |
+| `maze_solver_color` | Not in the template. Mazes are solved in Python, with the kit's `XMap` and `xpath` |
 | `number_sheet` | New: `write_nums_sheet` for the hidden sheet `_nums` (MAC-7). The `number_words` module of v0.3 is gone |
 | `setup_workbook_subs` | Edited for the PiE structure: no level tabs, AG and Hints kept, and everything in this document |
 | `sync_template_from_repo` | Rewritten. There are no lambdas to load, so it syncs the VBA and the Python kit, and changes only what differs (MAC-6) |
 | `table_maker` | Kept, for the level data table (MAC-4) and `create_data_table`. It leaves out the answer columns and no longer empties the clipboard |
-| `utility_functions` | Kept, mostly as backup |
-| `utility_subs` | Kept, mostly as backup |
+| `utility_functions` | Kept as it is, since v0.6 (MAC-8) |
+| `utility_subs` | Kept as it is, since v0.6 (MAC-8) |
 
 ## Release
 
@@ -505,6 +508,9 @@ The practice set already holds the expected answers for most of these tests: 77 
 | T-27 | A case whose sheets are named Prep, AG, Hints, ErrorLog and `_nums` (NAME-1 to NAME-3): six made-up cases, `tools/made_up_case.py` with the kind `clash` | The template's sheets are there as `_Prep`, `_AG`, `_Hints`, `_ErrorLog` and `__nums`, with the kit on `_Prep` as the first tab. The case's five sheets are unchanged and are loaded by their own names, and the yellow cell offers `__nums` | **Passed** in all six. No practice case has such a sheet |
 | T-28 | Levels on sheets of their own (SPLIT-1 to SPLIT-8): Pick-A-Word, Ancient Scripts, and six made-up cases of the kind `split` | The level cells are on the levels' sheets and the yellow cell on Level 1's. The bonus sheet holds the bonus cells and stands right after the last level. AG has every game. No other practice case is taken for this layout | **Passed.** L1 to L7 each have their cell, B1-B5 has five and follows L7, and AG has 130 and 140 games. In Excel, on Ancient Scripts: every cell calculates, a solved Level 1 fills its ten answers and AG shows them, a bonus that counts in `ans1` gives 5, and a debug copy of the level cell works. Of the 79 practice cases only these two are taken for this layout, though three others have data sheets named like levels |
 | T-29 | The level cells of v0.5 (LVL-2, LVL-4, LVL-7) on all 79 practice cases | Every cell has `#Setup`, `#Solve` and an example heading with its own level number, and a level with several example rows has a section for each | **Passed** for all 539 cells; 29 levels have several example rows. In the 77 cases that v0.4 was run on, every level cell reads the same cells as before and every other cell Setup writes is identical. Against the hand-built files the count is unchanged: 502 of 504 levels in 74 cases |
+| T-30 | Row indexes (LVL-11) on all 79 practice cases | Every level read as rows has its positions in the row above its headers, counted from 0 over the first column it reads. Nothing that was on the sheets has changed, and a level with named arguments has none | **Passed**, Dec 26, 2026. All 123 levels read as rows have them, the 416 others have none. In 66 levels every column has its number. In 57, in 18 cases, 141 cells kept what the author put there, mostly one title; 28 of those titles are wider than their column and are now cut short on screen. The rows are 14 to 26 points high. Cell by cell, the 964 sheets differ from the v0.5 run only in the 2,637 index cells, and the Python cells only in the bonus prints. In Excel, on Number One Fan 2025 Part 2, Level 3 shows 0 to 4 over Type, a blank column, From, To and Radius, and `row[0]` and `row[2]` gave Type and From |
+| T-31 | Bonus cells print their name (BON-4) on all 79 practice cases | Every bonus cell holds its comment and the print of the same name | **Passed** for all 394 cells, Dec 26, 2026. In Excel a bonus cell showed None as written, and its answer once a line was added under the print. What the editor shows was not looked at |
+| T-32 | The utility modules (MAC-8) | They compile with the rest of the template, share no name with it, and work in a workbook Setup made | **Passed**, Dec 26, 2026. `tools/compile_check.ps1` says compiled, and the only name they share with another module is the call to `SheetExists`. In Excel, hidden: `get_color`, `sheet_names` and `xconvert` gave the right answers in cells, and `write_background_color` and `frequency_table` ran. `UNICODE_SPLIT` gave the two halves of an emoji as two items, as the same code does in the EFL template. The other macros were not run |
 
 `tools/run_setup.ps1` runs the setup on every practice case with Excel hidden, on copies outside the case folders, `tools/compare_setup.py` does T-2, T-3 and the Python cells of T-13, and `tools/score_blocks.py` does T-4. Run all three after any change to the VBA. The other results come from one-time checks.
 
@@ -532,6 +538,20 @@ Measured in Excel build 20625 on Dec 15, 2026, with Python cells written and edi
 | `TRANSLATE(BAHTTEXT(SEQUENCE(500)),"th","en")` (Dec 18, 2026) | #BUSY! for about 25 seconds, then 500 results. 475 end in "baht only" and 25 in "baht exactly". The words are right and tens and units are hyphenated, but 7 of the 396 numbers with something after the hundreds have "and" (101, 102, 103, 301, 401 among them) and the other 389 have none. No longer used: since v0.4 the number words are plain values on `_nums` |
 | A Python cell on a sheet between Prep and Case | It runs after the kit and before the level cells, so a name it makes is there for them |
 | Versions | Python 3.12.4 on Linux, pandas 2.2.2, numpy 1.26.4 |
+
+### What the editor shows of a cell's prints
+
+Reported by Eric on Dec 26, 2026, from his own use of the Python editor. Microsoft does not document it, and it was not measured again here. The bonus cells print their name because of it (BON-4).
+
+| Situation | What happens |
+|---|---|
+| The two parts of a cell in the editor | The result, which is the value of the last line, and the printed output are stored and refreshed separately |
+| The result | Always current. Every run replaces it |
+| A run prints something that shows | The printed output is replaced |
+| A run prints nothing | The text of the run before stays. Printed output is only written over, never cleared |
+| A run prints only spaces and line breaks | That counts as nothing, and the old text stays. Blank lines are kept only next to text that shows. `"\u200b"`, a zero-width space, counts as text that shows |
+| A run ends in an error that is not caught | The error message takes the place of the printed output |
+| The runtime is reset | Python starts again and everything recalculates, but the old printed text is still there. The editor holds it, not Python |
 
 ## Sample files
 
