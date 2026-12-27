@@ -48,6 +48,12 @@ class Round(KitCase):
             self.assertIs(self.k["xround"](value), value)
         self.assertNotEqual(self.k["xround"](float("nan")), 0)
 
+    def test_an_address_comes_back_as_its_text(self):
+        for made, want in [(self.k["XAd"]("B3"), "B3"), (self.k["XAd"](4, 27), "AA4"), (self.k["XRng"]("B4:C5"), "B4:C5")]:
+            self.assertIs(type(self.k["xround"](made)), str)
+            self.assertEqual(self.k["xround"](made), want)
+        self.assertEqual(self.k["xround"]((3, 2)), (3, 2))      # a plain tuple is not an address
+
 
 class Run(KitCase):
     LEVEL = "@xrun\ndef l1(laps):\n    return 100 / laps\n"
@@ -158,6 +164,23 @@ class Maps(KitCase):
         self.assertEqual((self.m["C3"], self.m["E5"], self.m["A1"], str(self.m.rng)), ("S", "E", None, "C3:E5"))
         self.assertEqual(self.m.find("E"), ["E5"])
 
+    def test_table_has_one_row_per_cell(self):
+        fills = self.k["XMap"]([["red", None, None], [None, None, None], [None, "blue", "red"]], "C3")
+        table = self.m.table(colour=fills)
+        self.assertEqual(list(table.columns), ["ad", "row", "col", "value", "colour"])
+        self.assertEqual(table["ad"].tolist(), ["C3", "E3", "C4", "E4", "E5"])
+        self.assertEqual(table[["row", "col"]].values.tolist(), [[3, 3], [3, 5], [4, 3], [4, 5], [5, 5]])
+        self.assertEqual(table["value"].tolist(), ["S", "#", "#", "#", "E"])
+        self.assertEqual(table["colour"].fillna("-").tolist(), ["red", "-", "-", "-", "red"])
+        self.assertTrue(table.equals(self.m.table(colour=fills.a)))      # a layer may be plain values of the same size
+
+    def test_table_keeps_blanks_only_when_asked(self):
+        numbers = self.k["XMap"]([[1, None, 3], ["", 5, 6]], "B2")
+        self.assertEqual(numbers.table()["value"].tolist(), [1, 3, 5, 6])
+        self.assertEqual(numbers.table()["value"].dtype.kind, "i")      # whole numbers stay whole
+        self.assertEqual(numbers.table(blanks=True)["ad"].tolist(), ["B2", "C2", "D2", "B3", "C3", "D3"])
+        self.assertEqual(self.m.cells(), [(self.k["XAd"](ad), value) for ad, value in zip(self.m.table()["ad"], self.m.table()["value"])])
+
     def test_route_goes_round_walls(self):
         costs = self.m.costs("C3", block="#")
         self.assertEqual(costs["E5"], 4)
@@ -180,6 +203,15 @@ class Text(KitCase):
         self.assertEqual(self.k["xnums"]("25.5km in -3 to 3-1"), [25.5, -3, 3, 1])
         self.assertEqual((self.k["xroman"](1994), self.k["xroman"]("MCMXCIV")), ("MCMXCIV", 1994))
         self.assertEqual(self.k["xchars"]("a👍🏽b"), ["a", "👍🏽", "b"])
+
+    def test_die_faces(self):
+        self.assertEqual([self.k["xdie"](face) for face in "⚀⚁⚂⚃⚄⚅"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual("".join(self.k["xdie"](number) for number in range(1, 7)), "⚀⚁⚂⚃⚄⚅")
+        self.assertEqual(self.k["xdie"](" ⚃"), 4)
+        self.assertEqual(self.k["xdie"]("⚃\ufe0f"), 4)
+        for wrong in ["A", "⚀⚁", "", 0, 7, 2.5, None, True]:
+            with self.assertRaises(ValueError):
+                self.k["xdie"](wrong)
 
     def test_approximate_match(self):
         self.assertEqual(self.k["xapprox"](25, {10: "low", 20: "mid", 30: "high"}), "mid")

@@ -20,6 +20,17 @@ def xroman(value):
         value = int(value) % number
     return text
 
+def xdie(face):
+    """A die face and its number: "⚂" gives 3, and 3 gives "⚂"."""
+    if isinstance(face, str):
+        face = face.strip().rstrip("\ufe0e\ufe0f")      # a mark that says: draw as text, or as emoji
+        if len(face) != 1 or not "⚀" <= face <= "⚅":
+            raise ValueError(f"{face!r} is not a die face")
+        return ord(face) - 9855
+    if isinstance(face, bool) or face not in (1, 2, 3, 4, 5, 6):
+        raise ValueError(f"{face!r} is not 1 to 6")
+    return chr(int(face) + 9855)
+
 def xapprox(value, keys, gives=None, mode=-1):
     """Approximate match, like XLOOKUP and XMATCH. mode -1: exact or next smaller; 1: exact or next larger; 0: exact only.
     Comes back with the item of gives at the match. keys alone may be a dict or Series (its values come back) or a list (the position comes back, counted from 0).
@@ -36,4 +47,5 @@ def xapprox(value, keys, gives=None, mode=-1):
 """def xchars(text):
 def xnums(text):
 def xroman(value):
+def xdie(face):
 def xapprox(value, keys, gives=None, mode=-1):"""

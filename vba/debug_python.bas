@@ -5,7 +5,8 @@ Attribute VB_Name = "debug_python"
 '   DebugPython   The macro. The copy goes in the first empty cell straight up, or
 '                 replaces the debug copy it meets on the way.
 '   debug_code    The copy as text: the code in a try block that prints the traceback,
-'                 with a print after each assignment and before each return.
+'                 with a print after each assignment, before each return, and at the
+'                 start of every turn of a for loop.
 '
 ' The prints go inside every function the cell defines, and nowhere else. The line that
 ' plays all the games is commented out.
@@ -420,6 +421,7 @@ Private Sub write_statements(ByVal t1 As Long, ByVal t2 As Long, ByVal indent As
                             If tokens(t + 1).kind <> IS_COMMENT Then
                                 write_line indent, source_text(tokens(start).first, tokens(t).last, STEP_IN)
                                 indent = indent & STEP_IN
+                                If start = t1 Then write_loop_prints t1, t, indent
                                 start = t + 1
                             End If
                         End If
@@ -505,7 +507,148 @@ Private Sub write_statement(ByVal t1 As Long, ByVal t2 As Long, ByVal indent As 
     write_line indent, text
     write_line indent, after1
     write_line indent, after2
+    If last > t1 Then
+        If tokens(last).txt = ":" And tokens(last).kind = IS_SIGN Then
+            text = body_indent(t2)
+            If Len(text) > Len(indent) Then write_loop_prints t1, last, text
+        End If
+    End If
 End Sub
+
+' The indent of the first statement after token t, which ends a line such as "for x in y:"
+Private Function body_indent(ByVal t As Long) As String
+    For t = t + 1 To token_count
+        If tokens(t).kind <> IS_LINE_END And tokens(t).kind <> IS_COMMENT Then
+            body_indent = indent_of(tokens(t).first)
+            Exit Function
+        End If
+    Next t
+End Function
+
+' The prints at the start of every turn of a for loop: the for line, then the same line
+' with the value of each loop variable. What is looped over stays code, because it is
+' seldom one value and it is the same on every turn. Only the arguments of range( )
+' are shown as values: they are whole numbers.
+Private Sub write_loop_prints(ByVal t1 As Long, ByVal colon As Long, ByVal indent As String)
+    Dim t As Long, word As Long
+    If only_results Or tokens(t1).txt <> "for" Or tokens(t1).kind <> IS_NAME Then Exit Sub
+    For t = t1 + 1 To colon - 1
+        If tokens(t).txt = "in" And tokens(t).kind = IS_NAME And tokens(t).depth = tokens(t1).depth Then
+            word = t
+            Exit For
+        End If
+    Next t
+    If word < t1 + 2 Or word > colon - 2 Then Exit Sub
+    write_line indent, "print('\n" & quoted(code_text(t1, colon - 1), False) & "')"
+    If InStr(Mid$(source, tokens(t1).first, tokens(word).first - tokens(t1).first), vbLf) > 0 Then Exit Sub
+    find_bound_names word + 1, colon - 1
+    write_line indent, "print(f'for " & target_values(t1 + 1, word - 1) & " in " & range_values(word + 1, colon - 1) & "')"
+End Sub
+
+' The loop variables, each as its value: {i}, ({name}, {cost})
+Private Function target_values(ByVal t1 As Long, ByVal t2 As Long) As String
+    Dim t As Long, e As Long, p As Long, text As String
+    p = tokens(t1).first
+    t = t1
+    Do While t <= t2
+        text = text & Mid$(source, p, tokens(t).first - p)
+        e = t
+        If tokens(t).kind = IS_NAME Then
+            Do While e < t2
+                If tokens(e + 1).txt = "." And e + 2 <= t2 Then
+                    e = e + 2
+                ElseIf tokens(e + 1).txt = "[" Then
+                    e = closing(e + 1, t2)
+                Else
+                    Exit Do
+                End If
+            Loop
+            text = text & "{" & Mid$(source, tokens(t).first, tokens(e).last - tokens(t).first + 1) & "}"
+        Else
+            text = text & quoted(tokens(t).txt, True)
+        End If
+        p = tokens(e).last + 1
+        t = e + 1
+    Loop
+    target_values = text
+End Function
+
+' What a for line loops over, as the inside of an f-string. It stays code, except for
+' the arguments of range( ).
+Private Function range_values(ByVal t1 As Long, ByVal t2 As Long) As String
+    Dim t As Long, e As Long, a As Long, start As Long, p As Long, text As String
+    p = tokens(t1).first
+    t = t1
+    Do While t <= t2
+        e = 0
+        If tokens(t).txt = "range" And tokens(t).kind = IS_NAME And t < t2 Then
+            If tokens(t + 1).txt = "(" And tokens(t + 1).kind = IS_SIGN Then e = closing(t + 1, t2)
+            If t > t1 Then
+                If tokens(t - 1).txt = "." Then e = 0
+            End If
+        End If
+        If e > t + 1 Then
+            start = t + 2
+            For a = t + 2 To e
+                If a = e Or (tokens(a).txt = "," And tokens(a).depth = tokens(t + 1).depth + 1) Then
+                    If a > start Then
+                        text = text & quoted(one_line(Mid$(source, p, tokens(start).first - p)), True) & shown_argument(start, a - 1)
+                        p = tokens(a - 1).last + 1
+                    End If
+                    start = a + 1
+                End If
+            Next a
+            t = e
+        End If
+        t = t + 1
+    Loop
+    range_values = text & quoted(one_line(Mid$(source, p, tokens(t2).last - p + 1)), True)
+End Function
+
+' One argument of range( ) with its values. An argument that calls len( ) or the like
+' is shown as one number. One that calls anything else stays code, because a print
+' must not call it a second time.
+Private Function shown_argument(ByVal t1 As Long, ByVal t2 As Long) As String
+    Dim t As Long, code As String, has_call As Boolean, stays As Boolean
+    code = Mid$(source, tokens(t1).first, tokens(t2).last - tokens(t1).first + 1)
+    stays = InStr(code, vbLf) > 0
+    For t = t1 To t2
+        Select Case tokens(t).txt
+            Case ":=", "lambda", "for", "await", "yield": stays = True
+        End Select
+        If tokens(t).kind = IS_COMMENT Then stays = True
+        If tokens(t).txt = "(" And tokens(t).kind = IS_SIGN And t > t1 Then
+            If tokens(t - 1).kind = IS_NAME And Not has(KEYWORDS, tokens(t - 1).txt) Then
+                has_call = True
+                If Not has(SAFE_CALLS, tokens(t - 1).txt) Then stays = True
+                If t - 2 >= t1 Then
+                    If tokens(t - 2).txt = "." Then stays = True
+                End If
+            ElseIf tokens(t - 1).txt = ")" Or tokens(t - 1).txt = "]" Then
+                stays = True
+            End If
+        End If
+    Next t
+    If stays Then
+        shown_argument = quoted(one_line(code), True)
+    ElseIf has_call Then
+        shown_argument = "{" & code & "}"
+    Else
+        shown_argument = with_values(t1, t2, is_conditional(t1, t2), False)
+    End If
+End Function
+
+' Code that runs over more lines, on one line
+Private Function one_line(ByVal text As String) As String
+    Dim parts() As String, i As Long
+    one_line = text
+    If InStr(text, vbLf) = 0 Then Exit Function
+    parts = Split(text, vbLf)
+    one_line = RTrim$(parts(0))
+    For i = 1 To UBound(parts)
+        one_line = one_line & " " & Trim$(parts(i))
+    Next i
+End Function
 
 ' The code without its comments, for showing
 Private Function code_text(ByVal t1 As Long, ByVal t2 As Long) As String
