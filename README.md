@@ -28,7 +28,7 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `vba/find_blocks.bas` | Finds the tables and maps on every sheet |
 | `vba/block_code.bas` | Names them and writes the Python that loads them |
 | `vba/colour_maps.bas` | Writes the meaning of the colours on a map in a copy of its sheet, because Python in Excel cannot read fills |
-| `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step and any error |
+| `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step, every turn of a for loop and any error |
 | `vba/guess_and_check.bas`, `vba/gc_buttons.bas` | Guess-and-check: the next column of guesses from the score of the last one ([how it works](docs/guess-and-check.md)) |
 | `vba/table_maker.bas` | The level data table: a sheet that runs one Excel formula over every game of a level, with What-If Analysis |
 | `vba/number_sheet.bas` | Writes the hidden sheet `_nums`: number words and primes for 1 to 10,000 |
@@ -60,7 +60,7 @@ The [kit user guide](docs/python-kit-user-guide.md) explains each of these with 
 | `03_address` | `XAd`, `XRng`, `xcol`, `xdist`: cell addresses you can do arithmetic on |
 | `04_path` | `xpath`: least-cost routes between any kind of states |
 | `05_map`, `06_map_routes` | `XMap`: a block of cells addressed as on the sheet, with neighbours, routes, regions, turns and mirrors |
-| `07_text` | `xchars`, `xnums`, `xroman`, `xapprox` |
+| `07_text` | `xchars`, `xnums`, `xroman`, `xdie`, `xapprox` |
 | `08_run` | `@xrun`: a game that fails or hangs answers "ERR" and the other games still run |
 | `09_extras` | `xflat`, `xmoves`, `xgrid`, `xtour` |
 | `10_debug` | `xdebug`: limits what a debug copy prints, and puts your variables back after it |

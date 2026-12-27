@@ -24,7 +24,7 @@ The kit has three kinds of names. Which kind a name is tells you how to use it.
 
 | Kind | Spelled | How you use it | Names |
 |---|---|---|---|
-| Function | `xname` | On its own: `xdist("C3", "F5")` | `xround` `xdir` `xarrow` `xcol` `xdist` `xhit` `xpath` `xchars` `xnums` `xroman` `xapprox` `xblank` `xflat` `xmoves` `xgrid` `xtour` `xrun` `xdebug` |
+| Function | `xname` | On its own: `xdist("C3", "F5")` | `xround` `xdir` `xarrow` `xcol` `xdist` `xhit` `xpath` `xchars` `xnums` `xroman` `xdie` `xapprox` `xblank` `xflat` `xmoves` `xgrid` `xtour` `xrun` `xdebug` |
 | Class | `XName` | You make an object once, then call its methods after a dot: `maze = XMap(...)`, then `maze.find("#")` | `XAd` `XRng` `XMap` `XCosts` |
 | Ready-made value | `XNAME` | You read it, or set it | `XARROWS` `X4` `X8` `XWORDS` `XALT` `XSEEN` `XKNIGHT` `XHEX` `XBUDGET` `XBEGAN` `XDEPTH` `XPRINTS` |
 
@@ -91,7 +91,7 @@ Three things to know:
 
 ## Rounding
 
-`xround(x, n=0, mode="n")` rounds the way Excel does. Python's own `round(2.5)` gives 2; `xround` gives 3, and it removes float noise first. Setup wraps every answer in it. Anything that is not a number passes through unchanged.
+`xround(x, n=0, mode="n")` rounds the way Excel does. Python's own `round(2.5)` gives 2; `xround` gives 3, and it removes float noise first. Setup wraps every answer in it. Anything else that is not a number passes through unchanged.
 
 ```python
 xround(2.5)                 # → 3.0
@@ -104,6 +104,14 @@ xround("n/a")               # → 'n/a'
 ```
 
 `mode` is `"n"` for nearest, `"f"` for floor and `"c"` for ceiling.
+
+An address comes back as its text. So when the answer of a level is a cell, each game spills `B3` into one cell. Without this, Excel would spill an `XAd` as two numbers, its row and its column.
+
+```python
+xround(XAd("B3"))           # → 'B3'
+xround(XAd("B3").go("→", 2))    # → 'D3'
+xround(XRng("B4:C5"))       # → 'B4:C5'
+```
 
 ## Directions and arrows
 
@@ -242,8 +250,38 @@ board.a[2].tolist()         # → ['~', '~', '.', 'E']
 | `.num(fill=0)` | The values as numbers, with `fill` where a cell holds no number |
 | `.copy()` | A separate map |
 | `.cells()` | `(address, value)` for every cell that is not blank, row by row |
+| `.table(blanks=False, **layers)` | A DataFrame with one row per cell that is not blank. See [A map as a table](#a-map-as-a-table) |
 | `.find(what)` | The addresses whose value equals `what`, or passes the test `what(value)` |
 | `.box(range)` | The part of a range that lies on the map. `maze["D3:E4"]` uses it |
+
+### A map as a table
+
+`.table()` gives the map as a DataFrame with one row per cell that is not blank, and the columns `ad`, `row`, `col` and `value`. `ad` is the address as text. Use it when you want pandas to filter, sort or group the cells.
+
+```python
+tiles = XMap([[3, None, 5],
+              [2, 4, None]], "F4")
+tiles.table().values.tolist()       # → [['F4', 4, 6, 3], ['H4', 4, 8, 5], ['F5', 5, 6, 2], ['G5', 5, 7, 4]]
+```
+
+A second map that you pass by name becomes one more column, lined up by address. This is how a cell's value and its fill colour get into one row:
+
+```python
+fills = XMap([["red", None, "blue"],
+              ["blue", "red", None]], "F4")
+both = tiles.table(colour=fills)
+list(both.columns)                  # → ['ad', 'row', 'col', 'value', 'colour']
+both[both["colour"] == "red"]["ad"].tolist()        # → ['F4', 'G5']
+both.groupby("colour")["value"].sum().to_dict()     # → {'blue': 7, 'red': 7}
+```
+
+You choose the name of the extra column, and you can pass several maps. A cell that is blank on the map itself is left out even when another map has something there. `blanks=True` keeps every cell:
+
+```python
+len(tiles.table(blanks=True))       # → 6
+```
+
+`.cells()` gives the same cells as `(address, value)` pairs, which is handier in a loop.
 
 Moving around:
 
@@ -407,11 +445,15 @@ xchars("a👍🏽b")             # → ['a', '👍🏽', 'b']
 xnums("3 apples, -2.5 kg and 10-12")    # → [3, -2.5, 10, 12]
 xroman(2026)                # → 'MMXXVI'
 xroman("MMXXVI")            # → 2026
+xdie("⚂")                   # → 3
+xdie(5)                     # → '⚄'
+[xdie(face) for face in "⚀⚅⚃"]      # → [1, 6, 4]
 ```
 
 - `xchars(text)` splits a text into the symbols a person sees. An emoji stays whole with its skin tone, joiners, flags and accents, where `list(text)` would cut it up.
 - `xnums(text)` finds every number. A minus sign counts only when no letter or digit comes straight before it.
 - `xroman(value)` turns a number into Roman numerals and numerals into a number.
+- `xdie(face)` turns a die face, `⚀` to `⚅`, into its number, and a number from 1 to 6 into its die face. Anything else stops with an error.
 
 `xapprox(value, keys, gives=None, mode=-1)` is an approximate match, like XLOOKUP and XMATCH. `mode=-1` is exact or the next smaller, `1` exact or the next larger, `0` exact only. The keys need no sorting, and no match gives `None`.
 
@@ -463,6 +505,15 @@ The first failure prints the lines that led to it, and later ones print one line
 ## Debug copies
 
 Ctrl+Shift+Q writes a debug copy of the Python cell you are on. The copy prints every step of every function in the cell and any error. It starts with `print = xdebug(globals())` and ends with `print.restore()`, both written for you. Until that last line, the copy works on copies of your variables, so it cannot change the answers of the cells below it.
+
+Inside a `for` loop, each turn starts with two more lines: the `for` line, then the same line with the value of each loop variable.
+
+```
+for player_i in range(packs_ex.shape[0])
+for 2 in range(8)
+```
+
+What the loop runs over stays as code, because it is the same on every turn and often long. Only what stands inside `range( )` is shown as numbers. A loop outside a function gets no prints, like every other line outside a function.
 
 In a level cell, the copy runs the example only: everything under the heading `#Other Games` is turned into comments, so the 20 games do not print their steps too.
 
