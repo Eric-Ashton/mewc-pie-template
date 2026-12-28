@@ -44,14 +44,18 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `tools/compile_check.ps1` | Compiles the VBA of a built template in a hidden Excel, and names the module and line of a compile error. Without it, Setup in a hidden Excel waits on a dialog nobody sees |
 | `tools/no_ai_check.py` | Checks that the VBA and the kit have no way to reach an AI model, the web or another program |
 | `tools/guide_check.py` | Runs every example in the kit user guide and checks that no kit name is missing from it |
+| `tools/kit_diagram.py` | Builds the kit's class diagram. With `--check` it says where the page and the kit no longer agree |
 | `tools/replay_solves.py` | Runs solved workbooks with the old and new kit and compares the answers |
-| `tests/` | Tests for the kit, the guide and the no-AI check |
+| `tests/` | Tests for the kit, the guide, the diagram and the no-AI check |
 | `docs/python-kit-user-guide.md` | How to use the kit: every function and class, with examples |
+| `docs/python-kit-diagram.html` | The kit as a class diagram on one page. Open it in a browser from your copy of the repo: GitHub shows only its source |
 | `REQUIREMENTS.md` | What the template should do, what is decided and what is open |
 
 ## The kit
 
 The [kit user guide](docs/python-kit-user-guide.md) explains each of these with examples.
+
+The kit class diagram, `docs/python-kit-diagram.html`, shows the same kit on one page: a box for each class with its data and a block for each method, and a box for each function, with the data types of the arguments and of the result. Open the file in a browser.
 
 | File | What it gives you |
 |---|---|
@@ -67,11 +71,12 @@ The [kit user guide](docs/python-kit-user-guide.md) explains each of these with 
 
 ## Changing the kit
 
-Edit the file in `kit/` and its part of the [kit user guide](docs/python-kit-user-guide.md), then run:
+Edit the file in `kit/`, its part of the [kit user guide](docs/python-kit-user-guide.md) and its box in `tools/kit_diagram.py`, then run:
 
 ```
 py tools/kit_check.py
 py tools/guide_check.py
+py tools/kit_diagram.py
 py -m unittest discover tests
 ```
 
