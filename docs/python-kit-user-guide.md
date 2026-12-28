@@ -4,6 +4,8 @@ The kit is the pre-made Python that the template loads before you solve. It live
 
 This guide follows the kit: when a function is added or changed, the guide changes in the same commit. A test fails if a kit name is missing here, and it runs every example below that has a `# →` result.
 
+For the whole kit on one page, open `python-kit-diagram.html`, which sits beside this guide, in a browser. It is a class diagram: a box for each class with its data and a block for each method, and a box for each function, with the data types of the arguments and of the result.
+
 - [How the kit is put together](#how-the-kit-is-put-together)
 - [Tables: copy-on-write](#tables-copy-on-write)
 - [Rounding](#rounding)
