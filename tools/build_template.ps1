@@ -1,5 +1,6 @@
 # Builds the template workbook from the repo's text: the Prep sheet of one of the
-# sample files, the Python kit, the VBA modules and the Setup button.
+# sample files, the Python kit, the VBA modules, the Setup button and the MEWC PiE tab
+# of the ribbon.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_template.ps1 -PrepFrom "<a template ready to solve>.xlsm"
 # The template itself will do as the sample, if -Out is another file. Check the result with
@@ -83,3 +84,34 @@ finally {
     $excel.Quit()
     [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel)
 }
+
+# The MEWC PiE tab of the ribbon. Excel has no command that adds a ribbon to a file, so
+# the saved workbook is opened as a zip: the XML goes in as customUI/customUI14.xml, and
+# _rels/.rels gets the line that tells Excel to load it. Excel keeps both at every save.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$part = 'customUI/customUI14.xml'
+$link = '<Relationship Id="rIdMewcPie" Type="http://schemas.microsoft.com/office/2007/relationships/ui/extensibility" Target="' + $part + '"/>'
+$plain = New-Object Text.UTF8Encoding($false)
+$ribbon = [IO.File]::ReadAllText((Join-Path $repo 'ribbon\customUI14.xml'), $plain)
+[void][xml]$ribbon                                      # stops here when the XML is not well formed
+$zip = [IO.Compression.ZipFile]::Open($Out, 'Update')
+try {
+    function Read-Part($name) {
+        $reader = New-Object IO.StreamReader($zip.GetEntry($name).Open(), $plain)
+        try { $reader.ReadToEnd() } finally { $reader.Dispose() }
+    }
+    function Write-Part($name, $text) {
+        $old = $zip.GetEntry($name)
+        if ($old) { $old.Delete() }
+        $writer = New-Object IO.StreamWriter($zip.CreateEntry($name).Open(), $plain)
+        try { $writer.Write($text) } finally { $writer.Dispose() }
+    }
+    $rels = Read-Part '_rels/.rels'
+    if ($rels -notmatch 'ui/extensibility') { Write-Part '_rels/.rels' ($rels -replace '</Relationships>', "$link</Relationships>") }
+    $types = Read-Part '[Content_Types].xml'
+    if ($types -notmatch 'Extension="xml"') { throw 'The workbook has no content type for .xml parts.' }
+    Write-Part $part $ribbon
+}
+finally { $zip.Dispose() }
+"Ribbon: the MEWC PiE tab is in $part"

@@ -4,7 +4,7 @@
 
 Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) cases with Python in Excel. It is the successor to my formula library, [mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas).
 
-The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. It handles both case layouts by itself: everything on one Case sheet, or each level and the bonuses on a sheet of their own. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows. The [kit user guide](docs/python-kit-user-guide.md) explains the pre-made Python.
+The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. It handles both case layouts by itself: everything on one Case sheet, or each level and the bonuses on a sheet of their own. The MEWC PiE tab of the ribbon has a small button for each of those cells, which takes you straight to it. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows. The [kit user guide](docs/python-kit-user-guide.md) explains the pre-made Python.
 
 ## Using the template
 
@@ -28,14 +28,15 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `vba/find_blocks.bas` | Finds the tables and maps on every sheet |
 | `vba/block_code.bas` | Names them and writes the Python that loads them |
 | `vba/colour_maps.bas` | Writes the meaning of the colours on a map in a copy of its sheet, because Python in Excel cannot read fills |
-| `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step, every turn of a for loop and any error |
+| `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step, every turn of a for loop and any error. In a level cell it follows the functions, in a bonus cell every line |
+| `vba/jump_buttons.bas`, `ribbon/customUI14.xml` | The MEWC PiE tab of the ribbon: 13 small buttons (`S`, `L1` to `L7`, `B1` to `B5`) that go to the Setup Data cell and to the Python cell of a level or bonus |
 | `vba/guess_and_check.bas`, `vba/gc_buttons.bas` | Guess-and-check: the next column of guesses from the score of the last one ([how it works](docs/guess-and-check.md)) |
 | `vba/table_maker.bas` | The level data table: a sheet that runs one Excel formula over every game of a level, with What-If Analysis |
 | `vba/number_sheet.bas` | Writes the hidden sheet `_nums`: number words and primes for 1 to 10,000 |
 | `vba/utility_subs.bas`, `vba/utility_functions.bas` | Utility macros and worksheet functions from the EFL template ([mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas)), such as `frequency_table`, `flood_fill`, `split_cols` and `get_color` |
 | `vba/sync_template_from_repo.bas` | Brings the VBA and the kit in the template up to date with this repo |
-| `tools/build_template.ps1` | Builds the template workbook from the files here. It needs a Prep sheet to start from: the published template will do |
-| `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA and kit with the repo |
+| `tools/build_template.ps1` | Builds the template workbook from the files here, and puts the ribbon tab into the file. It needs a Prep sheet to start from: the published template will do |
+| `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA, kit and ribbon tab with the repo |
 | `tools/run_setup.ps1`, `tools/compare_setup.py` | Run Setup on a set of practice cases and compare the result with finished templates |
 | `tools/score_blocks.py` | Scores the tables and maps Setup finds against a hand-classified list |
 | `tools/made_up_case.py` | Writes made-up cases with many table layouts, and checks that Setup finds them all. Two more kinds test a case whose sheets have the template's own names, and a case with its levels on sheets of their own |

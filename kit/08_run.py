@@ -27,7 +27,9 @@ def xrun(work):
             if timed:
                 signal.setitimer(signal.ITIMER_REAL, 0)
             fails.append(error)
-            print(f"{work.__name__}{given} failed: {type(error).__name__}: {error}"[:300])
+            shown = repr(given)
+            shown = shown if len(shown) <= 80 else shown[:77] + "..."
+            print(f"{work.__name__}{shown} failed: {type(error).__name__}: {str(error)[:300]}")
             if len(fails) == 1:
                 print("\n".join(f"   {step.name}: {step.line}" for step in traceback.extract_tb(error.__traceback__) if step.name != "safe"))
             return "ERR"

@@ -502,7 +502,7 @@ def l1(laps):
 [l1(laps) for laps in [4, 0, 5]]    # → [25, 'ERR', 20]
 ```
 
-The first failure prints the lines that led to it, and later ones print one line each. Excel stops a Python cell after 30 seconds, so one game may use a quarter of what is left of the cell's `XBUDGET` seconds (25 to begin with). Set `XBUDGET = 60` at the top of a cell to give it more, at the risk that Excel stops the cell. Inside another `@xrun` function, an error passes up to the outer one. `XBEGAN` and `XDEPTH` are the kit's own notes for this, and `XStop` is how a debug copy ends a cell.
+The first failure prints the lines that led to it, and later ones print one line each. That line is `l1(0,) failed: ZeroDivisionError: division by zero`: the call, then the error. Arguments longer than 80 characters are cut short with `...`, so the error always shows. Excel stops a Python cell after 30 seconds, so one game may use a quarter of what is left of the cell's `XBUDGET` seconds (25 to begin with). Set `XBUDGET = 60` at the top of a cell to give it more, at the risk that Excel stops the cell. Inside another `@xrun` function, an error passes up to the outer one. `XBEGAN` and `XDEPTH` are the kit's own notes for this, and `XStop` is how a debug copy ends a cell.
 
 ## Debug copies
 
@@ -515,9 +515,23 @@ for player_i in range(packs_ex.shape[0])
 for 2 in range(8)
 ```
 
-What the loop runs over stays as code, because it is the same on every turn and often long. Only what stands inside `range( )` is shown as numbers. A loop outside a function gets no prints, like every other line outside a function.
+What the loop runs over stays as code, because it is the same on every turn and often long. Only what stands inside `range( )` is shown as numbers. In a level cell, a loop outside a function gets no prints, like every other line outside a function.
 
 In a level cell, the copy runs the example only: everything under the heading `#Other Games` is turned into comments, so the 20 games do not print their steps too.
+
+A bonus cell has no function around its code, so there every line gets its prints, as if the whole cell were the body of a level function. The last line of a bonus is its answer, and the copy prints it with the bonus's name:
+
+```
+total += step_i * 2
+total = 2 + (2 * 2)
+total = 6
+
+total + 1
+6 + 1
+Bonus A Answer: 7
+```
+
+The copy knows a bonus by its first line, the comment with its name that Setup writes (`#Bonus A`), so keep that line. Nothing is turned into comments in a bonus, because its answer may need every game of a level function you pasted in. Such a function goes quiet after 100 prints, and the lines of the bonus itself still show.
 
 `XPRINTS` is how many prints a debug copy shows before it stops (500). A helper function goes quiet after a fifth of that, until the level function prints again. Set `XPRINTS = 2000` in the debug copy to see more.
 

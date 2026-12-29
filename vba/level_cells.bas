@@ -36,6 +36,7 @@ Private levels() As LevelRows
 Private Const FIRST_INPUT_COL As Long = 7       ' G
 Private Const WIDEST_GAP As Long = 2            ' a wider gap means notes or hidden answers
 Private Const MOST_NAMED_INPUTS As Long = 3     ' more inputs than this arrive as one row
+Private Const ROW_NAME As String = "ldata"      ' the name of that row in the level cell: "level data"
 Private Const LONGEST_NAME As Long = 15
 Private Const SETUP_HEADING As String = "#Setup"
 Private Const SOLVE_HEADING As String = "#Solve"
@@ -163,6 +164,7 @@ End Function
 Public Sub write_setup_cell()
     Dim heading As Long, r As Long
     On Error GoTo ErrorHandler
+    Call clear_jump_names
     heading = questions_heading()
     For r = heading + 1 To first_header_row() - 1
         If is_free_row(r) Then Exit For
@@ -175,9 +177,28 @@ Public Sub write_setup_cell()
     If r = 0 Then Err.Raise vbObjectError + 531, , "No blank row above Level 1 for the yellow cell."
     If r <> heading + 1 Then Call LogError(0, "The yellow cell is in B" & r & ": there is no blank row under a Questions heading.", "write_setup_cell")
     Call write_setup_code(first_sheet().Cells(r, 2))
+    Call name_jump("S", first_sheet().Cells(r, 2))
     Exit Sub
 ErrorHandler:
     Call LogError(Err.Number, Err.Description, "write_setup_cell")
+End Sub
+
+' === Names for the buttons of the MEWC PiE tab =================================
+
+' Each cell a button of the tab goes to gets a workbook name: jump_S, jump_L3, jump_B2.
+' The buttons look the name up (jump_buttons), so a cell is still found after rows are
+' added above it and after the workbook is saved and opened again.
+Private Sub name_jump(ByVal place As String, ByVal cell As Range)
+    On Error Resume Next                    ' a button that goes nowhere is no reason to stop
+    ThisWorkbook.Names.Add Name:="jump_" & place, RefersTo:="='" & Replace(cell.Worksheet.Name, "'", "''") & "'!" & cell.Address
+End Sub
+
+Private Sub clear_jump_names()
+    Dim k As Long
+    On Error Resume Next
+    For k = ThisWorkbook.Names.Count To 1 Step -1
+        If LCase$(Left$(ThisWorkbook.Names(k).Name, 5)) = "jump_" Then ThisWorkbook.Names(k).Delete
+    Next k
 End Sub
 
 Private Function questions_heading() As Long
@@ -245,7 +266,7 @@ End Function
 ' so a table must not have one of them as its name.
 Public Function input_names() As String
     Dim n As Long, i As Long, names() As String, width As Long
-    input_names = "|row|"
+    input_names = "|" & ROW_NAME & "|"
     For n = 1 To number_of_levels
         If levels(n).first_game > 0 Then
             width = IIf(levels(n).whole_block, levels(n).cols(levels(n).col_count) - levels(n).cols(1) + 1, levels(n).col_count)
@@ -283,6 +304,7 @@ Public Sub write_level_cells()
                 answers.ClearContents
             End If
             write_python_cell answers.Cells(1, 1), level_code(n)
+            Call name_jump("L" & n, answers.Cells(1, 1))
             If takes_row(levels(n)) Then Call write_row_indexes(levels(n))
         End If
     Next n
@@ -308,7 +330,7 @@ Private Function level_code(ByVal n As Long) As String
         Next i
         each_game = "xround(" & fn & "(" & letters & ")) for " & letters & " in "
     Else
-        args = "row"
+        args = ROW_NAME
         width = 0           ' one argument, but read as rows
         each_game = "xround(" & fn & "(x)) for x in "
     End If
@@ -333,7 +355,7 @@ Private Function level_code(ByVal n As Long) As String
                 code = code & names(i) & " = xl(""" & absolute_ref(column_letter(lvl.cols(i)) & r) & """)" & vbLf
             Next i
         Else
-            code = code & "row = xl(""" & absolute_ref(input_range(lvl, r, r)) & """).values[0]" & vbLf
+            code = code & ROW_NAME & " = xl(""" & absolute_ref(input_range(lvl, r, r)) & """).values[0]" & vbLf
         End If
         code = code & "print(f""" & label & " Answer: {" & fn & "(" & args & ")}"")" & vbLf & vbLf
     Next k
@@ -368,7 +390,7 @@ Private Function takes_row(ByRef lvl As LevelRows) As Boolean
     takes_row = Not name_inputs(lvl, width, names)
 End Function
 
-' Such a level is solved with row[0], row[2] and so on, so the positions go in the row
+' Such a level is solved with ldata[0], ldata[2] and so on, so the positions go in the row
 ' above the headers: 0 over the first column that is read, counting every column up to
 ' the last one, blank columns too. Light green with black text marks them as the
 ' template's. No row is added and nothing is written over: a cell that holds something,
@@ -543,7 +565,7 @@ End Function
 ' where they stand, and order_worksheets puts their sheet after the last level's.
 Public Sub write_bonus_block()
     Dim r As Long, first_row As Long, last_row As Long, header As Long, title As Long
-    Dim last_col As Long, below As Long, shift As Long, shp As Shape, ws As Worksheet
+    Dim last_col As Long, below As Long, shift As Long, shp As Shape, ws As Worksheet, n As Long
     On Error GoTo ErrorHandler
     If split_case Then
         Call write_bonus_cells
@@ -589,6 +611,8 @@ Public Sub write_bonus_block()
             ws.Cells(r + shift, 5).ClearContents
             write_python_cell ws.Cells(r + shift, 5), bonus_code(ws.Cells(r, 2).Text)
             ws.Cells(r, 5).Formula = "=E" & (r + shift)
+            n = n + 1
+            Call name_jump("B" & n, ws.Cells(r + shift, 5))
         End If
     Next r
     If Application.WorksheetFunction.CountA(ws.Range("F" & first_row & ":F" & last_row)) > 0 Then
@@ -612,6 +636,7 @@ Private Sub write_bonus_cells()
             bonus_worksheet.Cells(r, 5).ClearContents
             write_python_cell bonus_worksheet.Cells(r, 5), bonus_code(bonus_labels.Cells(r, 2).Text)
             n = n + 1
+            Call name_jump("B" & n, bonus_worksheet.Cells(r, 5))
         End If
     Next r
     If n = 0 Then Call LogError(0, "No Bonus or Trivia rows on " & bonus_worksheet.Name & ".", "write_bonus_block")
