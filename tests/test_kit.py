@@ -64,6 +64,18 @@ class Run(KitCase):
         self.assertIn("l1(0,) failed: ZeroDivisionError", said)
         self.assertIn("l1('a',) failed: TypeError", said)
 
+    def test_a_long_argument_is_cut_and_the_error_stays_whole(self):
+        said = self.cell('@xrun\ndef l4(notes):\n    return mean(notes)\nans4 = [l4(x) for x in ["0123456789" * 75]]')
+        self.assertEqual(self.k["ans4"], ["ERR"])
+        line = said.split("\n")[0]
+        self.assertTrue(line.startswith("l4('01234567890123"))
+        self.assertTrue(line.endswith("... failed: NameError: name 'mean' is not defined"))
+        self.assertEqual(len(line), len("l4") + 80 + len(" failed: NameError: name 'mean' is not defined"))
+
+    def test_a_long_error_message_is_cut_at_300(self):
+        said = self.cell('@xrun\ndef l5(n):\n    raise ValueError("x" * 1000)\nans5 = [l5(1)]')
+        self.assertEqual(said.split("\n")[0], "l5(1,) failed: ValueError: " + "x" * 300)
+
     def test_an_inner_level_passes_its_error_up(self):
         said = self.cell(self.LEVEL + "@xrun\ndef l2(laps):\n    return l1(laps) + 1\nans2 = [l2(x) for x in [4, 0, 5]]")
         self.assertEqual(self.k["ans2"], [26, "ERR", 21])
@@ -222,10 +234,10 @@ class Debug(unittest.TestCase):
     def setUp(self):
         self.space = load_kit()
 
-    def debug(self, body):
+    def debug(self, body, whole=False):
         shown = io.StringIO()
         with contextlib.redirect_stdout(shown):
-            run_cell(self.space, "import traceback\nprint = xdebug(globals())\ntry:\n" + textwrap.indent(body, "    ")
+            run_cell(self.space, f"import traceback\nprint = xdebug(globals(){', True' * whole})\ntry:\n" + textwrap.indent(body, "    ")
                      + "\nexcept Exception:\n    print(traceback.format_exc())\nfinally:\n    print.restore()\n", "debug copy")
         return shown.getvalue()
 
@@ -242,6 +254,14 @@ class Debug(unittest.TestCase):
         shown = self.debug(helper + "ready = [far(n) for n in range(3000)]\ndef l4(n):\n    print('in l4')\n    far(n)\n    print('last')\n    return n\nprint(l4(7))")
         lines = shown.strip().split("\n")
         self.assertEqual(lines[99:], ["in far 99", "... far prints more than fits here", "in l4", "in far 7", "last", "7"])
+
+    def test_in_a_bonus_a_level_function_is_a_helper_too(self):
+        body = ("seen = []\ndef l5(n):\n    print('in l5', n)\n    seen.append(n)\n    return n\n"
+                "ans5 = [l5(n) for n in range(3000)]\nprint('games done')\nbonus_answer = len(seen)\nprint(f'Bonus 3 Answer: {bonus_answer}')")
+        lines = self.debug(body, whole=True).strip().split("\n")
+        self.assertEqual(lines[99:], ["in l5 99", "... l5 prints more than fits here", "games done", "Bonus 3 Answer: 3000"])
+        self.assertIn("XStop", self.debug(body))                # as a level cell, l5 is the level and uses up the prints
+        self.assertNotIn("bonus_answer", self.space)
 
     def test_an_endless_helper_is_stopped(self):
         self.assertIn("XStop", self.debug("def far():\n    while True:\n        print('x')\nfar()"))

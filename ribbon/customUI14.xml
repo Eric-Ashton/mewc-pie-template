@@ -1,0 +1,27 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+ <ribbon><tabs>
+ <tab id="mewc_pie" label="MEWC PiE">
+  <group id="mewc_jump" label="Jump To">
+   <box id="row_s" boxStyle="horizontal">
+    <button id="jump_S" label="S" tag="S" onAction="jump_to" screentip="Setup Data" supertip="Go to the yellow Setup Data cell above Level 1."/>
+   </box>
+   <box id="row_l" boxStyle="horizontal">
+    <button id="jump_L1" label="L1" tag="L1" onAction="jump_to" screentip="Level 1"/>
+    <button id="jump_L2" label="L2" tag="L2" onAction="jump_to" screentip="Level 2"/>
+    <button id="jump_L3" label="L3" tag="L3" onAction="jump_to" screentip="Level 3"/>
+    <button id="jump_L4" label="L4" tag="L4" onAction="jump_to" screentip="Level 4"/>
+    <button id="jump_L5" label="L5" tag="L5" onAction="jump_to" screentip="Level 5"/>
+    <button id="jump_L6" label="L6" tag="L6" onAction="jump_to" screentip="Level 6"/>
+    <button id="jump_L7" label="L7" tag="L7" onAction="jump_to" screentip="Level 7"/>
+   </box>
+   <box id="row_b" boxStyle="horizontal">
+    <button id="jump_B1" label="B1" tag="B1" onAction="jump_to" screentip="Bonus 1"/>
+    <button id="jump_B2" label="B2" tag="B2" onAction="jump_to" screentip="Bonus 2"/>
+    <button id="jump_B3" label="B3" tag="B3" onAction="jump_to" screentip="Bonus 3"/>
+    <button id="jump_B4" label="B4" tag="B4" onAction="jump_to" screentip="Bonus 4"/>
+    <button id="jump_B5" label="B5" tag="B5" onAction="jump_to" screentip="Bonus 5"/>
+   </box>
+  </group>
+ </tab>
+ </tabs></ribbon>
+</customUI>

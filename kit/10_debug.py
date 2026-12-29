@@ -3,11 +3,12 @@ XPRINTS = 500
 class XStop(Exception):
     """A debug copy has printed enough."""
 
-def xdebug(space):
+def xdebug(space, whole=False):
     """For the cells that DebugPython writes: print = xdebug(globals()) at the top and print.restore() at the end.
     Until then the cell works on copies of your variables, so it can't change the answers of the cells below it.
     Its print shortens very long values, and it stops the cell after XPRINTS prints. A helper, which is any function
-    not named l1, l2 ..., goes quiet after a fifth of that until the level function prints again."""
+    not named l1, l2 ..., goes quiet after a fifth of that until the level function prints again. In the copy of a
+    bonus (whole=True) the cell itself is the level and every function in it is a helper."""
     import builtins, copy, sys, types
     if hasattr(space.get("print"), "restore"):      # left by a debug copy that Excel cut off
         space["print"].restore()
@@ -23,7 +24,7 @@ def xdebug(space):
         caller = sys._getframe(1).f_code
         if caller.co_filename == cell:
             name = caller.co_name
-            helper = name[0] != "<" and not (name[0] == "l" and name[1:].isdigit())
+            helper = name[0] != "<" and (whole or not (name[0] == "l" and name[1:].isdigit()))
             left[2] -= 1
             left[0] -= not helper
             if left[0] < 0 or left[2] < 0:
@@ -48,4 +49,4 @@ def xdebug(space):
     show.restore = restore
     return show
 
-"""def xdebug(space):   used by the debug copies of Ctrl+Shift+Q; XPRINTS is how many prints they show"""
+"""def xdebug(space, whole=False):   used by the debug copies of Ctrl+Shift+Q; XPRINTS is how many prints they show"""

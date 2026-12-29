@@ -1,5 +1,5 @@
 """Check a built template before it is shared: it holds only the Prep sheet, the hidden number sheet, the
-VBA and the kit of this repo, and nothing private or left over from the workbook it was built from.
+VBA, the kit and the ribbon tab of this repo, and nothing private or left over from the workbook it was built from.
 
     py -m pip install oletools
     py tools/check_template.py "template/MEWC PiE Template.xlsm"
@@ -17,7 +17,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 AUTHOR = "Eric Ashton"
-PARTS = re.compile(r"\[Content_Types\]\.xml|_rels/.*|docProps/(app|core)\.xml|xl/(_rels/.*|calcChain\.xml|ctrlProps/.*|"
+RIBBON = "customUI/customUI14.xml"
+RIBBON_LINK = "http://schemas.microsoft.com/office/2007/relationships/ui/extensibility"
+PARTS = re.compile(r"\[Content_Types\]\.xml|_rels/.*|customUI/customUI14\.xml|docProps/(app|core)\.xml|xl/(_rels/.*|calcChain\.xml|ctrlProps/.*|"
                    r"drawings/.*|metadata\.xml|python\.xml|richData/.*|sharedStrings\.xml|styles\.xml|theme/.*|"
                    r"vbaProject\.bin|workbook\.xml|worksheets/sheet[12]\.xml|worksheets/_rels/.*)")
 
@@ -78,6 +80,14 @@ def problems(path):
     if [plain(code.replace("%%", "%")) for code in kit] != [plain(f.read_text(encoding="utf-8").replace("%%", "%")) for f in files]:
         found.append(f"the kit differs from kit/*.py ({len(kit)} cells, {len(files)} files)")
 
+    if plain(text.get(RIBBON, "")) != plain((REPO / "ribbon" / "customUI14.xml").read_text(encoding="utf-8")):
+        found.append(f"{RIBBON} is missing or differs from ribbon/customUI14.xml")
+    links = re.findall(r"<Relationship [^>]*>", text["_rels/.rels"])
+    if not any(RIBBON_LINK in link and f'Target="{RIBBON}"' in link for link in links):
+        found.append(f"_rels/.rels does not point to {RIBBON}, so Excel will not show the tab")
+    if len(links) != 4:
+        found.append(f"_rels/.rels has {len(links)} relationships, not the workbook, its two properties and the ribbon")
+
     modules = {}
     for _, _, name, code in VBA_Parser(str(path), data=Path(path).read_bytes()).extract_macros():
         modules[Path(name).stem] = plain(code)
@@ -104,6 +114,6 @@ def problems(path):
 if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "template" / "MEWC PiE Template.xlsm"
     listed = problems(target)
-    print("\n".join(listed) or f"{target.name}: ok, {len(list((REPO / 'vba').glob('*.bas')))} modules and "
-          f"{len(list((REPO / 'kit').glob('*.py')))} kit cells as in the repo, 10,000 numbers right, nothing private found")
+    print("\n".join(listed) or f"{target.name}: ok, {len(list((REPO / 'vba').glob('*.bas')))} modules, "
+          f"{len(list((REPO / 'kit').glob('*.py')))} kit cells and the ribbon tab as in the repo, 10,000 numbers right, nothing private found")
     sys.exit(bool(listed))

@@ -10,6 +10,11 @@ Attribute VB_Name = "debug_python"
 '
 ' The prints go inside every function the cell defines, and nowhere else. The line that
 ' plays all the games is commented out.
+' A bonus cell is one whole solve with no function around it, so there the prints go on
+' every line, as if the cell were the body of a level function, and its last line, which
+' is its answer, is printed the way a level prints its example. Nothing is commented out
+' in a bonus: it has no example to fall back on, and it may need every game of a level
+' function pasted into it. xdebug keeps such a function from using up the prints.
 ' The rules are in REQUIREMENTS.md, "Debug copies".
 '
 ' The kit's xdebug gives the copy a print that stops after 500 lines and goes quiet for a
@@ -49,6 +54,9 @@ Private Const MODULES As String = " np pd math re itertools functools collection
 Private Const BUILT_IN As String = " abs all any bool chr dict divmod enumerate filter float frozenset hash hex int isinstance iter len list map max min next object ord pow print range repr reversed round set sorted str sum tuple type zip Exception ValueError "
 Private Const SAFE_CALLS As String = " abs bool chr float int len max min ord pow round str xround xcol "
 Private Const TAKING_CALLS As String = " next pop popitem popleft heappop heappushpop heapreplace "
+Private Const STATEMENT_WORDS As String = " assert async break class continue def del elif else except finally for from global if import nonlocal pass raise return try while with yield "
+Private Const NOT_A_BONUS As String = "|setup|solve|example|game|othergames|debugcopy|"   ' how the other cells' headings start
+Private Const ANSWER_NAME As String = "bonus_answer"
 
 Private source As String
 Private tokens() As Token
@@ -120,6 +128,7 @@ End Function
 Private Function build_copy(ByVal code As String, ByVal home As String, ByVal short_form As Boolean) As String
     Dim t As Long, line_end As Long, indent As String, inside As Boolean, inside_width As Long
     Dim level_only As Boolean, dropped As String, text As String, games_off As Boolean
+    Dim whole As Boolean, label As String, answer_at As Long, plays As Boolean
 
     source = Replace(code, vbCrLf, vbLf)
     Do While Right$(source, 1) = vbLf
@@ -128,9 +137,11 @@ Private Function build_copy(ByVal code As String, ByVal home As String, ByVal sh
     only_results = short_form
     read_tokens
     level_only = find_functions()
+    whole = is_bonus_cell(label)
+    If whole Then answer_at = answer_line()
 
     result = COPY_MARK & home & IIf(short_form, " (only results, the full copy is too long)", "") & vbLf & _
-             "import traceback" & vbLf & vbLf & "print = xdebug(globals())" & vbLf & "try:" & vbLf
+             "import traceback" & vbLf & vbLf & "print = xdebug(globals()" & IIf(whole, ", True", "") & ")" & vbLf & "try:" & vbLf
     t = 1
     Do While t <= token_count
         line_end = t
@@ -146,8 +157,12 @@ Private Function build_copy(ByVal code As String, ByVal home As String, ByVal sh
                 inside = True
                 inside_width = Len(indent)
             End If
-            If tokens(t).kind = IS_COMMENT And Len(indent) = 0 Then
+            If tokens(t).kind = IS_COMMENT And Len(indent) = 0 And Not whole Then
                 If LCase$(Replace(tokens(t).txt, " ", "")) = LCase$(Replace(OTHER_GAMES, " ", "")) Then games_off = True
+            End If
+            plays = False
+            If Not whole And Not ((inside Or games_off) And tokens(t).kind <> IS_COMMENT) Then
+                plays = plays_all_games(t, line_end - 1, level_only, dropped) And Len(indent) = 0
             End If
             If inside And tokens(t).kind <> IS_COMMENT Then
                 write_statements t, line_end - 1, indent
@@ -155,9 +170,13 @@ Private Function build_copy(ByVal code As String, ByVal home As String, ByVal sh
                 ' the part of a level cell that plays the games: a debug copy shows the example only
                 text = source_text(tokens(t).first, tokens(line_end).first - 1, "")
                 result = result & STEP_IN & "# " & indent & Replace(text, vbLf, vbLf & STEP_IN & "# ") & vbLf
-            ElseIf Len(indent) = 0 And plays_all_games(t, line_end - 1, level_only, dropped) Then
+            ElseIf plays Then
                 text = source_text(tokens(t).first, tokens(line_end).first - 1, "")
                 result = result & STEP_IN & "# " & Replace(text, vbLf, vbLf & STEP_IN & "# ") & vbLf
+            ElseIf whole And t = answer_at Then
+                write_answer t, line_end - 1, label
+            ElseIf whole And tokens(t).kind <> IS_COMMENT Then
+                write_statements t, line_end - 1, indent
             Else
                 result = result & STEP_IN & indent & source_text(tokens(t).first, tokens(line_end).first - 1, STEP_IN) & vbLf
             End If
@@ -317,6 +336,96 @@ End Function
 Private Function is_level_name(ByVal word As String) As Boolean
     is_level_name = word Like "l#" Or word Like "l##"
 End Function
+
+'------------------------------------------------------------------------------
+' Bonus cells
+'------------------------------------------------------------------------------
+' A bonus cell starts with its name as a comment, the way Setup writes it: #Bonus A,
+' #Trivia 3, #Side Quest 1. So a cell is a bonus when its first line is a comment that
+' is not the heading of another kind of cell. A heading with "bonus" or "trivia" in it
+' is always one, and one with "level" in it, such as #Better Level 1, never is. label
+' gets the name.
+Private Function is_bonus_cell(ByRef label As String) As Boolean
+    Dim t As Long, text As String, words() As String, i As Long
+    t = 1
+    Do While t < token_count And tokens(t).kind = IS_LINE_END
+        t = t + 1
+    Loop
+    If tokens(t).kind <> IS_COMMENT Then Exit Function
+    If Len(indent_of(tokens(t).first)) > 0 Then Exit Function
+    label = tokens(t).txt
+    Do While Left$(label, 1) = "#" Or Left$(label, 1) = " "
+        label = Mid$(label, 2)
+    Loop
+    label = Trim$(label)
+    If Len(label) = 0 Then Exit Function
+    text = LCase$(Replace(label, " ", ""))
+    words = Split(Mid$(NOT_A_BONUS, 2, Len(NOT_A_BONUS) - 2), "|")
+    For i = 0 To UBound(words)
+        If Left$(text, Len(words(i))) = words(i) Then Exit Function
+    Next i
+    is_bonus_cell = InStr(text, "bonus") > 0 Or InStr(text, "trivia") > 0 Or InStr(text, "level") = 0
+End Function
+
+' The first token of the bonus's last line, when that line is its answer: an expression
+' on its own. 0 when there is none.
+Private Function answer_line() As Long
+    Dim t As Long, line_end As Long, last As Long, last_end As Long
+    t = 1
+    Do While t <= token_count
+        line_end = t
+        Do While tokens(line_end).kind <> IS_LINE_END
+            line_end = line_end + 1
+        Loop
+        If line_end > t And tokens(t).kind <> IS_COMMENT Then
+            last = t
+            last_end = line_end - 1
+        End If
+        t = line_end + 1
+    Loop
+    If last = 0 Then Exit Function
+    If Len(indent_of(tokens(last).first)) > 0 Then Exit Function
+    If is_expression(last, last_end) Then answer_line = last
+End Function
+
+' True for a line that is only a value, such as total or max(scores) - 1. Not for an
+' assignment, a statement such as import or del, the start of a block, or a print.
+Private Function is_expression(ByVal t1 As Long, ByVal t2 As Long) As Boolean
+    Dim t As Long, sign As String
+    If tokens(t2).kind = IS_COMMENT Then t2 = t2 - 1
+    If t2 < t1 Then Exit Function
+    If tokens(t1).kind = IS_NAME Then
+        If has(STATEMENT_WORDS, tokens(t1).txt) Then Exit Function
+        If tokens(t1).txt = "print" And t1 < t2 Then
+            If tokens(t1 + 1).txt = "(" Then Exit Function
+        End If
+    End If
+    If tokens(t1).txt = "@" Or (tokens(t2).txt = ":" And tokens(t2).kind = IS_SIGN) Then Exit Function
+    For t = t1 To t2
+        If tokens(t).depth = 0 And tokens(t).kind = IS_SIGN Then
+            sign = tokens(t).txt
+            If sign = "=" Or sign = ";" Then Exit Function
+            If Len(sign) > 1 And Right$(sign, 1) = "=" And InStr("== != <= >= :=", sign) = 0 Then Exit Function
+        End If
+    Next t
+    is_expression = True
+End Function
+
+' The bonus's answer line. The copy runs inside try, where a value on a line of its own
+' shows nowhere, so the value gets a name and a print, like the example of a level.
+Private Sub write_answer(ByVal t1 As Long, ByVal t2 As Long, ByVal label As String)
+    Dim last As Long, values As String
+    last = t2
+    If tokens(last).kind = IS_COMMENT Then last = last - 1
+    If Not only_results Then
+        write_line "", "print('\n" & quoted(code_text(t1, last), False) & "')"
+        find_bound_names t1, last
+        values = with_values(t1, last, is_conditional(t1, last), True)
+        If shown_parts > 0 Then write_line "", "print(f'" & values & "')"
+    End If
+    write_line "", ANSWER_NAME & " = " & source_text(tokens(t1).first, tokens(t2).last, STEP_IN)
+    write_line "", "print(f'" & quoted(label, True) & " Answer: {" & ANSWER_NAME & "}')"
+End Sub
 
 Private Function has_statement() As Boolean
     Dim lines() As String, i As Long, text As String, body As Boolean

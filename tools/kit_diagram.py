@@ -411,9 +411,9 @@ CELLS = [
         ], ['xapprox(72, {0: "F", 60: "D", 70: "C", 80: "B"})', "xapprox(72, [0, 60, 70, 80])"]),
     ]),
     ("08_run", "Games that fail", [
-        fn_card("@xrun", "the same function, made safe", "Goes on the line above a `def`. A game that fails or runs too long answers `\"ERR\"`, and the other games still run.", [
+        fn_card("@xrun", "the same function, made safe", "Goes on the line above a `def`. A game that fails or runs too long answers `\"ERR\"`, and the other games still run. It prints what failed as `l1(0,) failed: ZeroDivisionError: division by zero`, with the arguments cut to 80 characters so the error always shows.", [
             ("work", "function", "Your level function. Setup writes `@xrun` above it for you."),
-        ], ["!@xrun\ndef l1(row): ..."]),
+        ], ["!@xrun\ndef l1(ldata): ..."]),
         fn_card("XBUDGET", None, "Seconds one cell may use before `@xrun` starts cutting games short.", [
             ("XBUDGET", "int", "25 to start with. Excel itself stops a cell after 30 seconds."),
         ], ["XBUDGET"], kind="const"),
@@ -443,8 +443,9 @@ CELLS = [
         ], ["XKNIGHT[:2]"], kind="const"),
     ]),
     ("10_debug", "Debug copies. Also holds the class XStop.", [
-        fn_card("xdebug(space)", "a print function with .restore()", "Only for the copies that DebugPython writes with Ctrl+Shift+Q. You never type it.", [
+        fn_card("xdebug(space, whole=False)", "a print function with .restore()", "Only for the copies that DebugPython writes with Ctrl+Shift+Q. You never type it.", [
             ("space", "dict", "Always `globals()`. The copy then works on copies of your variables."),
+            ("whole", "bool", "`True` in the copy of a bonus: the cell itself is the level, and every function in it goes quiet after 100 prints, level functions too."),
         ], ["!print = xdebug(globals())\n...\nprint.restore()"]),
         fn_card("XPRINTS", None, "How many prints a debug copy shows before it stops.", [
             ("XPRINTS", "int", "500 to start with. Set it higher in a copy to see more."),
