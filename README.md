@@ -4,7 +4,7 @@
 
 Pre-made Python and VBA for solving Microsoft Excel World Championship (MEWC) cases with Python in Excel. It is the successor to my formula library, [mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas).
 
-The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. It handles both case layouts by itself: everything on one Case sheet, or each level and the bonuses on a sheet of their own. The MEWC PiE tab of the ribbon has a small button for each of those cells, which takes you straight to it. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows. The [kit user guide](docs/python-kit-user-guide.md) explains the pre-made Python.
+The Setup macro turns a case file into a workbook with its tables and maps loaded, colours included, and a Python cell ready for every level and bonus. It handles both case layouts by itself: everything on one Case sheet, or each level and the bonuses on a sheet of their own. The MEWC PiE tab of the ribbon has a small button for each of those cells, which takes you straight to it, and large buttons for Debug, Setup, the kit diagram, Reset Python Runtime and the Python Editor. Ctrl+Shift+Q writes a debug copy of a Python cell, which prints every step: 👤 the line as typed, 💻 the same line with its values. For a level you cannot solve, `create_gc_sheet` searches for the answers from the score the platform shows. The [kit user guide](docs/python-kit-user-guide.md) explains the pre-made Python.
 
 ## Using the template
 
@@ -15,7 +15,7 @@ It needs Excel for Windows with Microsoft 365 and Python in Excel.
 3. Open it. On the Prep sheet, fill in the case's folder (C1), the case's file name (C2) and a name for your solution, ending in .xlsm (C3).
 4. Click Setup. It saves the template, so the three inputs are still there if you want to run it again. After a few seconds your solution file is ready: each level has a Python cell to finish, and its tables and maps are loaded.
 
-Setup itself runs on your computer and goes to no web address. Python in Excel runs the finished Python cells in Microsoft's cloud, as it does for any workbook, and no AI model is involved there either. `tools/no_ai_check.py` checks the code for this after every change. The number-words macro above is the only thing it lets through.
+Setup itself runs on your computer and goes to no web address. Python in Excel runs the finished Python cells in Microsoft's cloud, as it does for any workbook, and no AI model is involved there either. `tools/no_ai_check.py` checks the code for this after every change. It lets one thing through: the Python Kit Diagram button of the ribbon opens a page in your browser. That page is a file the workbook writes from its own copy of the [kit diagram](docs/python-kit-diagram.html), which has no link to the web.
 
 ## What is in the repo
 
@@ -29,14 +29,14 @@ Setup itself runs on your computer and goes to no web address. Python in Excel r
 | `vba/block_code.bas` | Names them and writes the Python that loads them |
 | `vba/colour_maps.bas` | Writes the meaning of the colours on a map in a copy of its sheet, because Python in Excel cannot read fills |
 | `vba/debug_python.bas` | Ctrl+Shift+Q: writes a copy of a Python cell that prints every step, every turn of a for loop and any error. In a level cell it follows the functions, in a bonus cell every line |
-| `vba/jump_buttons.bas`, `ribbon/customUI14.xml` | The MEWC PiE tab of the ribbon: 13 small buttons (`S`, `L1` to `L7`, `B1` to `B5`) that go to the Setup Data cell and to the Python cell of a level or bonus |
+| `vba/jump_buttons.bas`, `ribbon/customUI14.xml` | The MEWC PiE tab of the ribbon. Jump To has 16 small buttons: `S`, `L1` to `L7` and `B1` to `B5` go to the Setup Data cell and to the Python cell of a level or bonus, and `P`, `AG` and `H` to the Prep, AG and Hints sheets. Tools has five large buttons: Debug, Setup, Python Kit Diagram, Reset Python Runtime and Python Editor |
 | `vba/guess_and_check.bas`, `vba/gc_buttons.bas` | Guess-and-check: the next column of guesses from the score of the last one ([how it works](docs/guess-and-check.md)) |
 | `vba/table_maker.bas` | The level data table: a sheet that runs one Excel formula over every game of a level, with What-If Analysis |
 | `vba/number_sheet.bas` | Writes the hidden sheet `_nums`: number words and primes for 1 to 10,000 |
 | `vba/utility_subs.bas`, `vba/utility_functions.bas` | Utility macros and worksheet functions from the EFL template ([mewc-lambdas](https://github.com/Eric-Ashton/mewc-lambdas)), such as `frequency_table`, `flood_fill`, `split_cols` and `get_color` |
 | `vba/sync_template_from_repo.bas` | Brings the VBA and the kit in the template up to date with this repo |
-| `tools/build_template.ps1` | Builds the template workbook from the files here, and puts the ribbon tab into the file. It needs a Prep sheet to start from: the published template will do |
-| `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA, kit and ribbon tab with the repo |
+| `tools/build_template.ps1` | Builds the template workbook from the files here, stores the kit diagram in it and puts the ribbon tab into the file. It needs a Prep sheet to start from: the published template will do |
+| `tools/check_template.py` | Checks a built template for anything private or left over, and compares its VBA, kit, ribbon tab and kit diagram with the repo |
 | `tools/run_setup.ps1`, `tools/compare_setup.py` | Run Setup on a set of practice cases and compare the result with finished templates |
 | `tools/score_blocks.py` | Scores the tables and maps Setup finds against a hand-classified list |
 | `tools/made_up_case.py` | Writes made-up cases with many table layouts, and checks that Setup finds them all. Two more kinds test a case whose sheets have the template's own names, and a case with its levels on sheets of their own |
@@ -68,7 +68,7 @@ The kit class diagram, `docs/python-kit-diagram.html`, shows the same kit on one
 | `07_text` | `xchars`, `xnums`, `xroman`, `xdie`, `xapprox` |
 | `08_run` | `@xrun`: a game that fails or hangs answers "ERR" and the other games still run |
 | `09_extras` | `xflat`, `xmoves`, `xgrid`, `xtour` |
-| `10_debug` | `xdebug`: limits what a debug copy prints, and puts your variables back after it |
+| `10_debug` | `xdebug`: limits what a debug copy prints, starts each line with its symbol, and puts your variables back after it |
 
 ## Changing the kit
 

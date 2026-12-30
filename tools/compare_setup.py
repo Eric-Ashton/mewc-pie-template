@@ -59,6 +59,9 @@ def old_layout(code):
     if not found:
         return code
     head, inline, function, examples, games = found.groups()
+    # Since v0.9 the example print starts with a flag and ends with the expected answer, read on a line of its own
+    examples = re.sub(r'(?m)^expected = xl\("[^"]*"\)\n', "", examples)
+    examples = examples.replace('print(f"\\U0001F3C1 ', 'print(f"').replace(' (expected {expected})")', '")')
     inline = inline.strip("\n") + "\n" if inline.strip() else ""
     sections = [[line for line in part.split("\n")[1:] if line] for part in examples.strip("\n").split("\n\n")]
     if len(sections) == 1:

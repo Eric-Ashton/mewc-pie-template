@@ -1,6 +1,6 @@
 # Builds the template workbook from the repo's text: the Prep sheet of one of the
-# sample files, the Python kit, the VBA modules, the Setup button and the MEWC PiE tab
-# of the ribbon.
+# sample files, the Python kit, the VBA modules, the Setup button, the kit's class diagram
+# and the MEWC PiE tab of the ribbon.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_template.ps1 -PrepFrom "<a template ready to solve>.xlsm"
 # The template itself will do as the sample, if -Out is another file. Check the result with
@@ -77,7 +77,7 @@ try {
     $excel.Calculation = -4105                          # it opens in automatic
     $book.Save()
     $book.Close($false)
-    $report -split "`n" | Where-Object { $_ -match '^(VBA|Kit|Numbers):' }
+    $report -split "`n" | Where-Object { $_ -match '^(VBA|Kit|Numbers|Diagram):' }
     "Built $Out"
 }
 finally {

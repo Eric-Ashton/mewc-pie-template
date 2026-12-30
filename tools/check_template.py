@@ -1,5 +1,6 @@
 """Check a built template before it is shared: it holds only the Prep sheet, the hidden number sheet, the
-VBA, the kit and the ribbon tab of this repo, and nothing private or left over from the workbook it was built from.
+VBA, the kit, the ribbon tab and the kit diagram of this repo, and nothing private or left over from the workbook
+it was built from.
 
     py -m pip install oletools
     py tools/check_template.py "template/MEWC PiE Template.xlsm"
@@ -14,18 +15,44 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 REPO = Path(__file__).resolve().parent.parent
 AUTHOR = "Eric Ashton"
 RIBBON = "customUI/customUI14.xml"
 RIBBON_LINK = "http://schemas.microsoft.com/office/2007/relationships/ui/extensibility"
-PARTS = re.compile(r"\[Content_Types\]\.xml|_rels/.*|customUI/customUI14\.xml|docProps/(app|core)\.xml|xl/(_rels/.*|calcChain\.xml|ctrlProps/.*|"
+DIAGRAM = "customXml/item1.xml"
+DIAGRAM_SPACE = "urn:mewc-pie-template:kit-diagram"
+PARTS = re.compile(r"\[Content_Types\]\.xml|_rels/.*|customUI/customUI14\.xml|customXml/(item1\.xml|itemProps1\.xml|_rels/item1\.xml\.rels)|"
+                   r"docProps/(app|core)\.xml|xl/(_rels/.*|calcChain\.xml|ctrlProps/.*|"
                    r"drawings/.*|metadata\.xml|python\.xml|richData/.*|sharedStrings\.xml|styles\.xml|theme/.*|"
                    r"vbaProject\.bin|workbook\.xml|worksheets/sheet[12]\.xml|worksheets/_rels/.*)")
 
 
 def plain(text):
     return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip()
+
+
+def offline_page(page):
+    """The kit diagram as the workbook holds it: without the lines that fetch fonts from the web (store_kit_diagram)."""
+    return "\n".join(line for line in page.replace("\r\n", "\n").split("\n")
+                     if not ("<link " in line.lower() and "fonts.googleapis.com" in line.lower())).rstrip("\n")
+
+
+def diagram_problems(stored):
+    """The page behind the Python Kit Diagram button against docs/python-kit-diagram.html."""
+    if stored is None:
+        return [f"{DIAGRAM} is missing, so the Python Kit Diagram button has no page"]
+    root = ElementTree.fromstring(stored)
+    if root.tag != "{" + DIAGRAM_SPACE + "}kitDiagram":
+        return [f"{DIAGRAM} is not the kit diagram: {root.tag}"]
+    page = root.text or ""
+    found = []
+    if page.strip() != offline_page((REPO / "docs" / "python-kit-diagram.html").read_text(encoding="utf-8")).strip():
+        found.append(f"{DIAGRAM} differs from docs/python-kit-diagram.html")
+    if re.search(r"https?:|//[\w-]+\.", page):
+        found.append(f"{DIAGRAM} has a link to the web")
+    return found
 
 
 def private_words():
@@ -88,6 +115,8 @@ def problems(path):
     if len(links) != 4:
         found.append(f"_rels/.rels has {len(links)} relationships, not the workbook, its two properties and the ribbon")
 
+    found += diagram_problems(text.get(DIAGRAM))
+
     modules = {}
     for _, _, name, code in VBA_Parser(str(path), data=Path(path).read_bytes()).extract_macros():
         modules[Path(name).stem] = plain(code)
@@ -115,5 +144,5 @@ if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "template" / "MEWC PiE Template.xlsm"
     listed = problems(target)
     print("\n".join(listed) or f"{target.name}: ok, {len(list((REPO / 'vba').glob('*.bas')))} modules, "
-          f"{len(list((REPO / 'kit').glob('*.py')))} kit cells and the ribbon tab as in the repo, 10,000 numbers right, nothing private found")
+          f"{len(list((REPO / 'kit').glob('*.py')))} kit cells, the ribbon tab and the kit diagram as in the repo, 10,000 numbers right, nothing private found")
     sys.exit(bool(listed))

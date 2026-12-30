@@ -3,7 +3,10 @@
     py tools/no_ai_check.py
 
 The VBA may create only the Windows objects listed below, calls no Windows functions, starts
-no other program and writes no online Excel function, such as TRANSLATE. The kit imports only the modules listed below. Both are lists of
+no other program and writes no online Excel function, such as TRANSLATE. There is one exception: the
+Python Kit Diagram button of the ribbon opens a page in the browser. That page is a file the workbook
+writes from its own copy of the kit diagram, which has no link to the web (tests/test_ribbon.py), so
+jump_buttons.bas alone may create Shell.Application. The kit imports only the modules listed below. Both are lists of
 what is allowed, so something new has to be added here by hand before the check passes.
 """
 import ast
@@ -13,6 +16,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 OBJECTS = {"Scripting.Dictionary", "Scripting.FileSystemObject", "VBScript.RegExp", "ADODB.Stream"}
+ONLY_IN = {"Shell.Application": "jump_buttons.bas"}     # an object one module may create, and no other
 MODULES = {"bisect", "builtins", "collections", "copy", "fractions", "functools", "heapq", "io", "itertools", "math",
            "numpy", "pandas", "re", "signal", "string", "sys", "time", "traceback", "types", "typing", "unicodedata", "warnings"}
 FORBIDDEN = {
@@ -38,11 +42,16 @@ def without_comment(line):
 def vba_problems(name, text):
     for n, line in enumerate(text.splitlines(), 1):
         code = without_comment(line)
+        plain = code
+        for kind, module in ONLY_IN.items():        # its name alone is not a use of what is forbidden
+            if name == module:
+                plain = plain.replace(f'CreateObject("{kind}")', "CreateObject()")
         for what, pattern in FORBIDDEN.items():
-            if re.search(pattern, code, re.I):
+            if re.search(pattern, plain, re.I):
                 yield f"{name}:{n} {what}: {code.strip()}"
         for call in re.finditer(r"CreateObject\s*\(\s*([^)]*)\)", code, re.I):
-            if call[1].strip().strip('"') not in OBJECTS:
+            kind = call[1].strip().strip('"')
+            if kind not in OBJECTS and ONLY_IN.get(kind) != name:
                 yield f"{name}:{n} an object that is not on the list: {call[1]}"
         if re.search(r"\bAs\s+New\s+(?!Collection\b)\w", code, re.I):
             yield f"{name}:{n} an object that is not on the list: {code.strip()}"

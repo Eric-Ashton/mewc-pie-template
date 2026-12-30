@@ -41,6 +41,8 @@ Private Const LONGEST_NAME As Long = 15
 Private Const SETUP_HEADING As String = "#Setup"
 Private Const SOLVE_HEADING As String = "#Solve"
 Private Const NOT_ROUNDED As String = " (unrounded)"   ' the example shows what the function returns
+Private Const ANSWER_COLUMN As String = "E"
+Private Const EXPECTED_NAME As String = "expected"     ' the case's own answer to an example
 Private Const INDEX_FILL As Long = 5296274      ' light green, RGB(146, 208, 80): the row indexes
 
 ' Header words that cannot be a Python name as they stand, or read badly as one.
@@ -165,6 +167,7 @@ Public Sub write_setup_cell()
     Dim heading As Long, r As Long
     On Error GoTo ErrorHandler
     Call clear_jump_names
+    Call name_sheet_jumps
     heading = questions_heading()
     For r = heading + 1 To first_header_row() - 1
         If is_free_row(r) Then Exit For
@@ -191,6 +194,19 @@ End Sub
 Private Sub name_jump(ByVal place As String, ByVal cell As Range)
     On Error Resume Next                    ' a button that goes nowhere is no reason to stop
     ThisWorkbook.Names.Add Name:="jump_" & place, RefersTo:="='" & Replace(cell.Worksheet.Name, "'", "''") & "'!" & cell.Address
+End Sub
+
+' The names behind the buttons P, AG and H: cell A1 of the template's own three sheets,
+' under whatever name each has in this workbook (own_name).
+Private Sub name_sheet_jumps()
+    Dim k As Long, places As Variant, sheets As Variant
+    places = Array("P", "AG", "H")
+    sheets = Array("Prep", "AG", "Hints")
+    For k = 0 To 2
+        If SheetExists(attempt_workbook, own_name(CStr(sheets(k)))) Then
+            Call name_jump(CStr(places(k)), attempt_workbook.Worksheets(own_name(CStr(sheets(k)))).Range("A1"))
+        End If
+    Next k
 End Sub
 
 Private Sub clear_jump_names()
@@ -317,7 +333,7 @@ End Sub
 Private Function level_code(ByVal n As Long) As String
     Dim lvl As LevelRows, names() As String, i As Long, k As Long, width As Long, named As Boolean
     Dim fn As String, code As String, args As String, letters As String, each_game As String
-    Dim shown() As Long, count As Long, r As Long, label As String
+    Dim shown() As Long, count As Long, r As Long, label As String, known As Boolean
 
     lvl = levels(n)
     fn = "l" & n
@@ -337,7 +353,8 @@ Private Function level_code(ByVal n As Long) As String
 
     ' Any tables of the level's own, the function, one section for each example and then
     ' the games. A debug copy leaves out everything under OTHER_GAMES, so that heading
-    ' must stay as it is.
+    ' must stay as it is. An example prints what the function returns next to the answer
+    ' the case gives for it, which stands in the Answer column of the example's row.
     code = "#Level " & n & vbLf & SETUP_HEADING & vbLf & inline_code(n) & vbLf & _
            SOLVE_HEADING & vbLf & "@xrun" & vbLf & "def " & fn & "(" & args & "):" & vbLf & "    return " & vbLf & vbLf
 
@@ -357,7 +374,11 @@ Private Function level_code(ByVal n As Long) As String
         Else
             code = code & ROW_NAME & " = xl(""" & absolute_ref(input_range(lvl, r, r)) & """).values[0]" & vbLf
         End If
-        code = code & "print(f""" & label & " Answer: {" & fn & "(" & args & ")}"")" & vbLf & vbLf
+        known = False
+        If lvl.first_example > 0 Then known = Len(lvl.sheet.Range(ANSWER_COLUMN & r).Formula) > 0
+        If known Then code = code & EXPECTED_NAME & " = xl(""" & absolute_ref(ANSWER_COLUMN & r) & """)" & vbLf
+        code = code & "print(f""" & ANSWER_FLAG & " " & label & " Answer: {" & fn & "(" & args & ")}" & _
+               IIf(known, " (expected {" & EXPECTED_NAME & "})", "") & """)" & vbLf & vbLf
     Next k
 
     level_code = code & OTHER_GAMES & vbLf & _

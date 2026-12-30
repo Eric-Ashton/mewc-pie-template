@@ -11,6 +11,8 @@ Option Private Module
 '   VBA   Every vba\*.bas whose text differs is imported again. A module that the
 '         repo does not have is removed only if you say yes.
 '   Kit   The Python cells on Prep, from A36 down, get the text of kit\*.py.
+'   Diagram   The kit's class diagram, docs\python-kit-diagram.html, is stored in the
+'         workbook for the Python Kit Diagram button of the ribbon.
 '
 ' It saves nothing. If the result is not what you want, close without saving.
 ' It cannot replace itself while it runs, so it tells you when it is out of date.
@@ -53,7 +55,8 @@ Public Function sync_template(ByVal repo As String, Optional ByVal remove_old As
     report = "From " & repo & branch_note(repo) & vbLf & vbLf
     report = report & sync_vba(repo & "\vba\", remove_old) & vbLf
     report = report & sync_kit(repo & "\kit\") & vbLf
-    report = report & sync_nums() & vbLf & vbLf
+    report = report & sync_nums() & vbLf
+    report = report & sync_diagram(repo & "\docs\python-kit-diagram.html") & vbLf & vbLf
     If did_change Then
         report = report & "Nothing is saved yet. Save the template and open it again, so that its shortcuts work."
     ElseIf InStr(report, OUT_OF_DATE) = 0 Then
@@ -247,6 +250,19 @@ End Function
 
 ' Uses python_cells through Application.Run, and only after sync_vba. A direct call
 ' would keep that module in use, and VBA then imports the new one under another name.
+' The page behind the Python Kit Diagram button (jump_buttons). It is called by name,
+' so that this module still compiles in a template whose jump_buttons is older.
+Private Function sync_diagram(ByVal path As String) As String
+    If Len(Dir$(path)) = 0 Then
+        sync_diagram = "Diagram: there is no " & path
+    ElseIf Application.Run("'" & Replace(ThisWorkbook.name, "'", "''") & "'!store_kit_diagram", read_file(path)) Then
+        did_change = True
+        sync_diagram = "Diagram: stored the kit diagram in the workbook"
+    Else
+        sync_diagram = "Diagram: the kit diagram is there"
+    End If
+End Function
+
 Private Function sync_kit(ByVal folder As String) As String
     Dim prep As Worksheet, cell As Range, book As String, file_name As String, changed As String
     Dim names As Collection, name As Variant, i As Long, same As Long, extra As Long
