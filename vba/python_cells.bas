@@ -18,6 +18,12 @@ Public Const KIT_FIRST_CELL As String = "A36"
 ' The heading over the part of a level cell that plays the games. A debug copy leaves that part out.
 Public Const OTHER_GAMES As String = "#Other Games"
 
+' The symbols that start the lines a level cell and a debug copy print. They are written
+' as Python escape codes, which Python turns into the symbol when it prints, so these
+' files stay plain text. The kit has the same five in xdebug and xrun.
+Public Const ANSWER_FLAG As String = "\U0001F3C1"       ' chequered flag: an example's or a bonus's answer
+Public Const ERROR_SIGN As String = "\u26D4"            ' no entry: an error
+
 Private Const PY_OPEN As String = "=PY("""
 
 Public Sub write_python_cell(ByVal target As Range, ByVal code As String, _

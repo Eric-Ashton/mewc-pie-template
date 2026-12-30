@@ -8,6 +8,14 @@ Attribute VB_Name = "debug_python"
 '                 with a print after each assignment, before each return, and at the
 '                 start of every turn of a for loop.
 '
+' Every line a copy prints starts with a symbol, so the output can be scanned: a person
+' for the line as typed, a computer for the same line with its values, two arrows in a
+' circle for a turn of a for loop, a no-entry sign for an error and a chequered flag for
+' an answer. The kit's xdebug has print.t, print.v and print.f for the first three, and
+' ANSWER_FLAG and ERROR_SIGN in python_cells are the other two. A typed line always has a
+' values line: when no part of it can be shown as a value, an assignment still shows the
+' new value of its target and a return shows what it returns.
+'
 ' The prints go inside every function the cell defines, and nowhere else. The line that
 ' plays all the games is commented out.
 ' A bonus cell is one whole solve with no function around it, so there the prints go on
@@ -57,6 +65,7 @@ Private Const TAKING_CALLS As String = " next pop popitem popleft heappop heappu
 Private Const STATEMENT_WORDS As String = " assert async break class continue def del elif else except finally for from global if import nonlocal pass raise return try while with yield "
 Private Const NOT_A_BONUS As String = "|setup|solve|example|game|othergames|debugcopy|"   ' how the other cells' headings start
 Private Const ANSWER_NAME As String = "bonus_answer"
+Private Const RETURN_NAME As String = "_ret"            ' what a return is about to give back
 
 Private source As String
 Private tokens() As Token
@@ -185,7 +194,8 @@ Private Function build_copy(ByVal code As String, ByVal home As String, ByVal sh
     Loop
     If Not has_statement() Then result = result & STEP_IN & "pass" & vbLf
     build_copy = result & vbLf & "except Exception:" & vbLf & _
-                 STEP_IN & "err_msg = traceback.format_exc()" & vbLf & STEP_IN & "print(err_msg)" & vbLf & "finally:" & vbLf & STEP_IN & "print.restore()"
+                 STEP_IN & "err_msg = traceback.format_exc()" & vbLf & STEP_IN & "print('" & ERROR_SIGN & " ' + err_msg)" & vbLf & _
+                 "finally:" & vbLf & STEP_IN & "print.restore()"
 End Function
 
 '------------------------------------------------------------------------------
@@ -418,13 +428,13 @@ Private Sub write_answer(ByVal t1 As Long, ByVal t2 As Long, ByVal label As Stri
     last = t2
     If tokens(last).kind = IS_COMMENT Then last = last - 1
     If Not only_results Then
-        write_line "", "print('\n" & quoted(code_text(t1, last), False) & "')"
+        write_line "", typed_print(code_text(t1, last))
         find_bound_names t1, last
         values = with_values(t1, last, is_conditional(t1, last), True)
-        If shown_parts > 0 Then write_line "", "print(f'" & values & "')"
+        If shown_parts > 0 Then write_line "", values_print(values)
     End If
     write_line "", ANSWER_NAME & " = " & source_text(tokens(t1).first, tokens(t2).last, STEP_IN)
-    write_line "", "print(f'" & quoted(label, True) & " Answer: {" & ANSWER_NAME & "}')"
+    write_line "", "print(f'" & ANSWER_FLAG & " " & quoted(label, True) & " Answer: {" & ANSWER_NAME & "}')"
 End Sub
 
 Private Function has_statement() As Boolean
@@ -544,6 +554,16 @@ Private Sub write_statements(ByVal t1 As Long, ByVal t2 As Long, ByVal indent As
     If start <= t2 Then write_statement start, t2, indent
 End Sub
 
+' The print of a line as typed, and of a line with its values. values is ready for an
+' f-string: what with_values and quoted(, True) give.
+Private Function typed_print(ByVal code As String) As String
+    typed_print = "print.t('" & quoted(code, False) & "')"
+End Function
+
+Private Function values_print(ByVal values As String) As String
+    values_print = "print.v(f'" & values & "')"
+End Function
+
 Private Sub write_line(ByVal indent As String, ByVal text As String)
     If Len(text) > 0 Then result = result & STEP_IN & indent & text & vbLf
 End Sub
@@ -557,15 +577,24 @@ Private Sub write_statement(ByVal t1 As Long, ByVal t2 As Long, ByVal indent As 
     If tokens(last).kind = IS_COMMENT Then last = last - 1
     text = source_text(tokens(t1).first, tokens(t2).last, STEP_IN)
     If last >= t1 Then
-        code = "print('\n" & quoted(code_text(t1, last), False) & "')"
+        code = typed_print(code_text(t1, last))
         find_bound_names t1, last
         If tokens(t1).txt = "return" Then
             If last > t1 Then values = with_values(t1 + 1, last, is_conditional(t1 + 1, last), True)
             If only_results Then
-                before1 = IIf(shown_parts > 0 And last > t1, "print(f'return " & values & "')", "")
+                before1 = IIf(shown_parts > 0 And last > t1, values_print("return " & values), "")
             Else
                 before1 = code
-                If last > t1 And shown_parts > 0 Then before2 = "print(f'" & values & "')"
+                If last = t1 Then
+                    before2 = values_print("return None")
+                ElseIf shown_parts > 0 Then
+                    before2 = values_print(values)
+                Else
+                    ' No part of the line can be shown before it runs, so show what it gives back
+                    text = RETURN_NAME & " = " & source_text(tokens(t1 + 1).first, tokens(t2).last, STEP_IN)
+                    after1 = values_print("return {" & RETURN_NAME & "}")
+                    after2 = "return " & RETURN_NAME
+                End If
             End If
         ElseIf Not has(BLOCK_WORDS, tokens(t1).txt) Then
             For t = t1 To last
@@ -590,7 +619,7 @@ Private Sub write_statement(ByVal t1 As Long, ByVal t2 As Long, ByVal indent As 
         values = with_values(equals + 1, last, is_conditional(equals + 1, last), False)
         can_fail = shown_lookups > 0 And calls(equals + 1, last, False)
         If only_results Then
-            after1 = "print(f'" & target & " = " & target_value & "')"
+            after1 = values_print(target & " = " & target_value)
         ElseIf changes > 0 Or can_fail Or calls(equals + 1, last, True) Or uses_target(t1, target_end, equals + 1, last) Then
             ' The old values are gone, or may be, once the line has run
             before1 = code
@@ -598,16 +627,16 @@ Private Sub write_statement(ByVal t1 As Long, ByVal t2 As Long, ByVal indent As 
                 sign = tokens(changes).txt
                 sign = Left$(sign, Len(sign) - 1)
                 If has_sign(equals + 1, last) Then values = "(" & values & ")"
-                before2 = "print(f'" & target & " = " & target_value & " " & sign & " " & values & "')"
+                before2 = values_print(target & " = " & target_value & " " & sign & " " & values)
             ElseIf shown_parts > 0 Then
-                before2 = "print(f'" & target & " = " & values & "')"
+                before2 = values_print(target & " = " & values)
             End If
-            after1 = "print(f'" & target & " = " & target_value & "')"
+            after1 = values_print(target & " = " & target_value)
         Else
+            ' Always a values line: with nothing else to show, the right-hand side stays
+            ' code and the line still gives the new value of the target
             after1 = code
-            If shown_parts > 0 Or calls(equals + 1, last, False) Then
-                after2 = "print(f'" & target_value & " = " & values & "')"
-            End If
+            after2 = values_print(target_value & " = " & values)
         End If
     End If
 
@@ -648,10 +677,10 @@ Private Sub write_loop_prints(ByVal t1 As Long, ByVal colon As Long, ByVal inden
         End If
     Next t
     If word < t1 + 2 Or word > colon - 2 Then Exit Sub
-    write_line indent, "print('\n" & quoted(code_text(t1, colon - 1), False) & "')"
+    write_line indent, "print.f('" & quoted(code_text(t1, colon - 1), False) & "')"
     If InStr(Mid$(source, tokens(t1).first, tokens(word).first - tokens(t1).first), vbLf) > 0 Then Exit Sub
     find_bound_names word + 1, colon - 1
-    write_line indent, "print(f'for " & target_values(t1 + 1, word - 1) & " in " & range_values(word + 1, colon - 1) & "')"
+    write_line indent, values_print("for " & target_values(t1 + 1, word - 1) & " in " & range_values(word + 1, colon - 1))
 End Sub
 
 ' The loop variables, each as its value: {i}, ({name}, {cost})

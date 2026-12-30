@@ -23,6 +23,14 @@ class NoAiCheck(unittest.TestCase):
         for line in ('Set x = CreateObject("Scripting.Dictionary")', "x = 1 ' Shell this", "Dim c As New Collection", "x = shell_count + 1"):
             self.assertFalse(list(check.vba_problems("t", line)), line)
 
+    def test_only_the_ribbon_module_may_open_the_diagram(self):
+        line = 'CreateObject("Shell.Application").Open path'
+        self.assertFalse(list(check.vba_problems("jump_buttons.bas", line)))
+        for module in ("level_cells.bas", "utility_subs.bas", "t"):
+            self.assertTrue(list(check.vba_problems(module, line)), module)
+        self.assertTrue(list(check.vba_problems("jump_buttons.bas", 'Shell "cmd"')))
+        self.assertTrue(list(check.vba_problems("jump_buttons.bas", 'CreateObject("WScript.Shell")')))
+
     def test_kit(self):
         self.assertTrue(list(check.kit_problems("t", "def f():\n    from urllib import request")))
         self.assertTrue(list(check.kit_problems("t", "__import__('socket')")))

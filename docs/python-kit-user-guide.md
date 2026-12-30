@@ -502,17 +502,43 @@ def l1(laps):
 [l1(laps) for laps in [4, 0, 5]]    # → [25, 'ERR', 20]
 ```
 
-The first failure prints the lines that led to it, and later ones print one line each. That line is `l1(0,) failed: ZeroDivisionError: division by zero`: the call, then the error. Arguments longer than 80 characters are cut short with `...`, so the error always shows. Excel stops a Python cell after 30 seconds, so one game may use a quarter of what is left of the cell's `XBUDGET` seconds (25 to begin with). Set `XBUDGET = 60` at the top of a cell to give it more, at the risk that Excel stops the cell. Inside another `@xrun` function, an error passes up to the outer one. `XBEGAN` and `XDEPTH` are the kit's own notes for this, and `XStop` is how a debug copy ends a cell.
+The first failure prints the lines that led to it, and later ones print one line each. That line is `⛔ l1(0,) failed: ZeroDivisionError: division by zero`: a no-entry sign, the call, then the error. Arguments longer than 80 characters are cut short with `...`, so the error always shows. Excel stops a Python cell after 30 seconds, so one game may use a quarter of what is left of the cell's `XBUDGET` seconds (25 to begin with). Set `XBUDGET = 60` at the top of a cell to give it more, at the risk that Excel stops the cell. Inside another `@xrun` function, an error passes up to the outer one. `XBEGAN` and `XDEPTH` are the kit's own notes for this, and `XStop` is how a debug copy ends a cell.
 
 ## Debug copies
 
 Ctrl+Shift+Q writes a debug copy of the Python cell you are on. The copy prints every step of every function in the cell and any error. It starts with `print = xdebug(globals())` and ends with `print.restore()`, both written for you. Until that last line, the copy works on copies of your variables, so it cannot change the answers of the cells below it.
 
+Every line the copy prints starts with a symbol, so you can scan the output:
+
+| Symbol | What the line is |
+|---|---|
+| 👤 | A line as you typed it |
+| 💻 | The same line with its values filled in |
+| 🔁 | The start of a turn of a `for` loop |
+| ⛔ | An error |
+| 🏁 | An answer: the example of a level, or the answer of a bonus |
+
+```
+👤: dam = towers.loc[tower, "Damage"]
+💻: 8 = 8
+
+👤: n_hits = hits(cell)
+💻: 2 = hits(X13)
+
+👤: return total / len(path)
+💻: 16 / len(['X12', 'X13', 'X14', 'X15'])
+🏁 Example2 Answer: 4.0 (expected 7)
+```
+
+A 👤 line always has a 💻 line with it. On the left of its equals sign stands the new value of the variable. On the right stands the line with every part that can be shown as a value; a part that calls something, or that the line might skip, stays as code. A `return` that is all calls, such as `return best(routes)`, shows what it gives back: `💻: return 12`.
+
+The last line comes from the level cell itself. Setup writes the example so that it prints what your function returns next to the answer the case gives for it, which it reads from the Answer column of the example's row into `expected`. The flag is not a tick: the line shows your answer whether it is right or not. In the cell the flag is written as `\U0001F3C1`, which Python prints as 🏁.
+
 Inside a `for` loop, each turn starts with two more lines: the `for` line, then the same line with the value of each loop variable.
 
 ```
-for player_i in range(packs_ex.shape[0])
-for 2 in range(8)
+🔁: for player_i in range(packs_ex.shape[0])
+💻: for 2 in range(8)
 ```
 
 What the loop runs over stays as code, because it is the same on every turn and often long. Only what stands inside `range( )` is shown as numbers. In a level cell, a loop outside a function gets no prints, like every other line outside a function.
@@ -522,18 +548,20 @@ In a level cell, the copy runs the example only: everything under the heading `#
 A bonus cell has no function around its code, so there every line gets its prints, as if the whole cell were the body of a level function. The last line of a bonus is its answer, and the copy prints it with the bonus's name:
 
 ```
-total += step_i * 2
-total = 2 + (2 * 2)
-total = 6
+👤: total += step_i * 2
+💻: total = 2 + (2 * 2)
+💻: total = 6
 
-total + 1
-6 + 1
-Bonus A Answer: 7
+👤: total + 1
+💻: 6 + 1
+🏁 Bonus A Answer: 7
 ```
 
 The copy knows a bonus by its first line, the comment with its name that Setup writes (`#Bonus A`), so keep that line. Nothing is turned into comments in a bonus, because its answer may need every game of a level function you pasted in. Such a function goes quiet after 100 prints, and the lines of the bonus itself still show.
 
 `XPRINTS` is how many prints a debug copy shows before it stops (500). A helper function goes quiet after a fifth of that, until the level function prints again. Set `XPRINTS = 2000` in the debug copy to see more.
+
+In the copy's code the prints read `print.t('...')` for a 👤 line, `print.v(f'...')` for a 💻 line and `print.f('...')` for a 🔁 line. `xdebug` gives the copy's `print` these three forms, and each adds its symbol.
 
 ## Number words and primes: the _nums sheet
 

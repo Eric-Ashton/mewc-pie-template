@@ -61,20 +61,20 @@ class Run(KitCase):
     def test_one_failing_game_keeps_the_rest(self):
         said = self.cell(self.LEVEL + "ans1 = [xround(l1(x)) for x in [4, 0, 5, 'a', 10]]")
         self.assertEqual(self.k["ans1"], [25, "ERR", 20, "ERR", 10])
-        self.assertIn("l1(0,) failed: ZeroDivisionError", said)
-        self.assertIn("l1('a',) failed: TypeError", said)
+        self.assertIn("\u26D4 l1(0,) failed: ZeroDivisionError", said)
+        self.assertIn("\u26D4 l1('a',) failed: TypeError", said)
 
     def test_a_long_argument_is_cut_and_the_error_stays_whole(self):
         said = self.cell('@xrun\ndef l4(notes):\n    return mean(notes)\nans4 = [l4(x) for x in ["0123456789" * 75]]')
         self.assertEqual(self.k["ans4"], ["ERR"])
         line = said.split("\n")[0]
-        self.assertTrue(line.startswith("l4('01234567890123"))
+        self.assertTrue(line.startswith("\u26D4 l4('01234567890123"))
         self.assertTrue(line.endswith("... failed: NameError: name 'mean' is not defined"))
-        self.assertEqual(len(line), len("l4") + 80 + len(" failed: NameError: name 'mean' is not defined"))
+        self.assertEqual(len(line), len("\u26D4 l4") + 80 + len(" failed: NameError: name 'mean' is not defined"))
 
     def test_a_long_error_message_is_cut_at_300(self):
         said = self.cell('@xrun\ndef l5(n):\n    raise ValueError("x" * 1000)\nans5 = [l5(1)]')
-        self.assertEqual(said.split("\n")[0], "l5(1,) failed: ValueError: " + "x" * 300)
+        self.assertEqual(said.split("\n")[0], "\u26D4 l5(1,) failed: ValueError: " + "x" * 300)
 
     def test_an_inner_level_passes_its_error_up(self):
         said = self.cell(self.LEVEL + "@xrun\ndef l2(laps):\n    return l1(laps) + 1\nans2 = [l2(x) for x in [4, 0, 5]]")
@@ -262,6 +262,20 @@ class Debug(unittest.TestCase):
         self.assertEqual(lines[99:], ["in l5 99", "... l5 prints more than fits here", "games done", "Bonus 3 Answer: 3000"])
         self.assertIn("XStop", self.debug(body))                # as a level cell, l5 is the level and uses up the prints
         self.assertNotIn("bonus_answer", self.space)
+
+    def test_the_three_helpers_put_a_symbol_in_front(self):
+        shown = self.debug("def l1(n):\n    for i in range(1):\n        print.f('for i in range(1)')\n        print.v(f'for {i} in range(1)')\n"
+                           "    n = n + 1\n    print.t('n = n + 1')\n    print.v(f'{n} = n + 1')\n    return n\nprint(l1(7))")
+        self.assertEqual(shown, "\n\U0001F501: for i in range(1)\n\U0001F4BB: for 0 in range(1)\n\n\U0001F464: n = n + 1\n\U0001F4BB: 8 = n + 1\n8\n")
+
+    def test_the_helpers_count_as_prints_of_the_function_they_stand_in(self):
+        shown = self.debug("def l1(a):\n    while True:\n        print.v('x')\nprint(l1(7))")
+        self.assertEqual(shown.count("\U0001F4BB: x\n"), 500)
+        self.assertIn("stopped after 500 prints", shown)
+        helper = "def far(n):\n    print.t('in far')\n    return n\n"
+        lines = self.debug(helper + "ready = [far(n) for n in range(3000)]\nprint('done')").strip().split("\n")
+        self.assertEqual(lines[-3:], ["\U0001F464: in far", "... far prints more than fits here", "done"])
+        self.assertEqual(len([line for line in lines if line.endswith("in far")]), 100)
 
     def test_an_endless_helper_is_stopped(self):
         self.assertIn("XStop", self.debug("def far():\n    while True:\n        print('x')\nfar()"))

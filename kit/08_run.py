@@ -3,7 +3,7 @@ XBEGAN, XDEPTH = {}, [0]
 
 def xrun(work):
     """Put @xrun on the line above a def. A game that fails or runs too long answers "ERR", and the other games still run.
-    The first failure prints the lines that led to it, later ones print one line each. Excel stops a cell after 30 seconds,
+    The first failure prints the lines that led to it, later ones print one line each. That line starts with a no-entry sign. Excel stops a cell after 30 seconds,
     so one game may use a quarter of what is left of the cell's XBUDGET seconds. Inside another @xrun function, errors pass up to it."""
     import functools, signal, sys, time, traceback   # in here, so a solve can name a variable time
     fails = []
@@ -29,7 +29,7 @@ def xrun(work):
             fails.append(error)
             shown = repr(given)
             shown = shown if len(shown) <= 80 else shown[:77] + "..."
-            print(f"{work.__name__}{shown} failed: {type(error).__name__}: {str(error)[:300]}")
+            print(f"\u26D4 {work.__name__}{shown} failed: {type(error).__name__}: {str(error)[:300]}")
             if len(fails) == 1:
                 print("\n".join(f"   {step.name}: {step.line}" for step in traceback.extract_tb(error.__traceback__) if step.name != "safe"))
             return "ERR"

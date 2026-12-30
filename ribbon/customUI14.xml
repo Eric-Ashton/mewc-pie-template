@@ -4,6 +4,9 @@
   <group id="mewc_jump" label="Jump To">
    <box id="row_s" boxStyle="horizontal">
     <button id="jump_S" label="S" tag="S" onAction="jump_to" screentip="Setup Data" supertip="Go to the yellow Setup Data cell above Level 1."/>
+    <button id="jump_P" label="P" tag="P" onAction="jump_to" screentip="Prep" supertip="Go to cell A1 of the Prep sheet."/>
+    <button id="jump_AG" label="AG" tag="AG" onAction="jump_to" screentip="AG" supertip="Go to cell A1 of the AG sheet, which lists all the games."/>
+    <button id="jump_H" label="H" tag="H" onAction="jump_to" screentip="Hints" supertip="Go to cell A1 of the Hints sheet."/>
    </box>
    <box id="row_l" boxStyle="horizontal">
     <button id="jump_L1" label="L1" tag="L1" onAction="jump_to" screentip="Level 1"/>
@@ -21,6 +24,13 @@
     <button id="jump_B4" label="B4" tag="B4" onAction="jump_to" screentip="Bonus 4"/>
     <button id="jump_B5" label="B5" tag="B5" onAction="jump_to" screentip="Bonus 5"/>
    </box>
+  </group>
+  <group id="mewc_tools" label="Tools">
+   <button id="tool_debug" label="Debug" tag="debug" size="large" imageMso="FormulaEvaluate" onAction="ribbon_button" screentip="Debug (Ctrl+Shift+Q)" supertip="Write a debug copy of the selected Python cell above it."/>
+   <button id="tool_setup" label="Setup" tag="setup" size="large" imageMso="ControlsGallery" onAction="ribbon_button" screentip="Setup" supertip="Make the workbook ready to solve from the case named on the Prep sheet."/>
+   <button id="tool_diagram" label="Python Kit Diagram" tag="diagram" size="large" imageMso="SmartArtInsert" onAction="ribbon_button" screentip="Python Kit Diagram" supertip="Open the kit's class diagram in your browser. The page is stored in this workbook, so it needs no internet."/>
+   <button id="tool_reset" label="Reset Python Runtime" tag="reset" size="large" imageMso="PythonResetRuntimeLicensed" onAction="ribbon_button" screentip="Reset Python Runtime" supertip="The same as Reset Runtime on the Formulas tab."/>
+   <button id="tool_editor" label="Python Editor" tag="editor" size="large" imageMso="PythonEditorLicensed" onAction="ribbon_button" screentip="Python Editor" supertip="The same as the Editor button on the Formulas tab."/>
   </group>
  </tab>
  </tabs></ribbon>
