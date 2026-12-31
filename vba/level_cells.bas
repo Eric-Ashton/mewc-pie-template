@@ -4,6 +4,7 @@ Attribute VB_Name = "level_cells"
 ' labels that classify_rows put in column A of each sheet's "case copy".
 '
 '   record_levels       Where each level's header, examples, games and inputs are.
+'   write_missing_checks  The usual check formulas for a case that has answers but no checks.
 '   write_setup_cell    The yellow cell above Level 1.
 '   write_level_cells   One skeleton per level, in column E on its first game row, and
 '                       the positions 0, 1, 2 above the headers of a level read as rows.
@@ -29,6 +30,9 @@ Private Type LevelRows
     cols() As Long          ' input columns that hold something, left to right
     col_count As Long
     whole_block As Boolean  ' the inputs are read as one range starting in column G
+    left_out As String      ' what stands beside the inputs and is not read, for the _blocks sheet
+    fill_col As Long        ' the first column of the inputs' fills as words, 0 when there are none
+    fills_from As String    ' the colour key that named them
 End Type
 
 Private levels() As LevelRows
@@ -37,7 +41,9 @@ Private Const FIRST_INPUT_COL As Long = 7       ' G
 Private Const WIDEST_GAP As Long = 2            ' a wider gap means notes or hidden answers
 Private Const MOST_NAMED_INPUTS As Long = 3     ' more inputs than this arrive as one row
 Private Const ROW_NAME As String = "ldata"      ' the name of that row in the level cell: "level data"
+Private Const FILL_ROW As String = "lfill"     ' the fills of that row as words: "level fills"
 Private Const LONGEST_NAME As Long = 15
+Private Const LONGEST_INPUT As Long = 20        ' an argument may be longer than a table's name, to keep its last word
 Private Const SETUP_HEADING As String = "#Setup"
 Private Const SOLVE_HEADING As String = "#Solve"
 Private Const NOT_ROUNDED As String = " (unrounded)"   ' the example shows what the function returns
@@ -55,7 +61,7 @@ Private Const NOT_NAMES As String = "|and|as|assert|async|await|break|class|cont
     "format|hash|help|hex|id|input|int|iter|len|list|map|max|min|next|object|oct|open|ord|pow|print|range|repr|" & _
     "reversed|round|set|slice|sorted|str|sum|super|tuple|type|vars|zip|np|pd|plt|sns|sm|excel|" & _
     "xad|xcosts|xmap|xrng|xl|xalt|xarrows|xbudget|xhex|xknight|xseen|xwords|xapprox|xarrow|xblank|xchars|xcol|xdir|" & _
-    "xdie|xdist|xflat|xgrid|xhit|xmoves|xnums|xpath|xroman|xround|xrun|xtour|x4|x8|xbegan|xdepth|xdebug|xprints|xstop|"
+    "xdie|xdist|xflat|xgrid|xhit|xmoves|xnums|xpath|xroman|xround|xrun|xtour|x4|x8|xbegan|xdepth|xdebug|xprints|xstop|xcounts|"
 Private Const SMALL_WORDS As String = "|the|a|an|of|in|on|at|by|for|from|to|per|with|and|or|is|are|"
 
 ' === Where everything is ======================================================
@@ -103,25 +109,42 @@ ErrorHandler:
     Call LogError(Err.Number, Err.Description, "record_levels")
 End Sub
 
-' Input columns run from G across the level's game rows, up to a gap wider than two.
+' Input columns run from G across the level's game rows. A gap wider than two columns
+' ends them, unless the next column in use has a header of its own. What stands beside
+' the table is not an input: anything from a cell merged over several rows on (a picture
+' or a box), and a remark that one or two games have in a column without a header.
 Private Sub find_input_columns(ByRef lvl As LevelRows)
-    Dim games As Variant, c As Long, r As Long, used As Boolean
+    Dim games As Variant, c As Long, r As Long, used As Long, last_col As Long, own_header As Boolean
     ReDim lvl.cols(1 To lvl.last_col + 1)
-    If lvl.last_col >= FIRST_INPUT_COL Then
+    last_col = lvl.last_col
+    If last_col > FIRST_INPUT_COL Then
+        c = first_drawn_col(lvl)
+        If c > 0 Then
+            last_col = c - 1
+            lvl.left_out = "columns from " & column_letter(c) & " on are not read: a cell there is merged over several rows"
+        End If
+    End If
+    If last_col >= FIRST_INPUT_COL Then
         games = lvl.labels.Range(lvl.labels.Cells(lvl.first_game, 1), lvl.labels.Cells(lvl.last_game, lvl.last_col + 1)).Value
-        For c = FIRST_INPUT_COL To lvl.last_col
-            used = False
+        For c = FIRST_INPUT_COL To last_col
+            used = 0
             For r = 1 To UBound(games, 1)
                 If IsError(games(r, c)) Then
-                    used = True
+                    used = used + 1
                 ElseIf Len(Trim$(CStr(games(r, c)))) > 0 Then
-                    used = True
+                    used = used + 1
                 End If
-                If used Then Exit For
             Next r
-            If used Then
+            own_header = Len(Trim$(lvl.labels.Cells(lvl.header_row, c).Text)) > 0
+            If used > 0 And Not own_header Then
+                If is_remark(lvl, games, c, used) Then
+                    used = 0
+                    lvl.left_out = "column " & column_letter(c) & " is not read: it has no header and holds a remark"
+                End If
+            End If
+            If used > 0 Then
                 If lvl.col_count > 0 Then
-                    If c - lvl.cols(lvl.col_count) > WIDEST_GAP + 1 Then Exit For
+                    If c - lvl.cols(lvl.col_count) > WIDEST_GAP + 1 And Not own_header Then Exit For
                 End If
                 lvl.col_count = lvl.col_count + 1
                 lvl.cols(lvl.col_count) = c
@@ -134,6 +157,56 @@ Private Sub find_input_columns(ByRef lvl As LevelRows)
     End If
     lvl.whole_block = (lvl.cols(1) = FIRST_INPUT_COL)
 End Sub
+
+' The first column right of G with a cell merged over several rows among the level's
+' example and game rows, 0 when there is none.
+Private Function first_drawn_col(ByRef lvl As LevelRows) As Long
+    Dim area As Range, merged As Variant, top As Long, c As Long, r As Long
+    top = IIf(lvl.first_example > 0, lvl.first_example, lvl.first_game)
+    Set area = lvl.sheet.Range(lvl.sheet.Cells(top, FIRST_INPUT_COL + 1), lvl.sheet.Cells(lvl.last_game, lvl.last_col))
+    merged = area.MergeCells                    ' Null when some cells are merged and some are not
+    If Not IsNull(merged) Then If Not merged Then Exit Function
+    For c = FIRST_INPUT_COL + 1 To lvl.last_col
+        For r = top To lvl.last_game
+            With lvl.sheet.Cells(r, c)                  ' the copy with the labels has no merged cells
+                If .MergeCells Then
+                    If .MergeArea.Rows.Count > 1 Then first_drawn_col = c: Exit Function
+                End If
+            End With
+        Next r
+    Next c
+End Function
+
+' A sentence in a column without a header, in one or two of the games and in no example.
+Private Function is_remark(ByRef lvl As LevelRows, ByRef games As Variant, ByVal c As Long, ByVal used As Long) As Boolean
+    Dim r As Long
+    If used > 2 Or used * 4 >= UBound(games, 1) Then Exit Function
+    If lvl.sheet.Cells(lvl.header_row, c).MergeCells Then Exit Function
+    For r = 1 To UBound(games, 1)
+        If IsError(games(r, c)) Then Exit Function
+        If Len(Trim$(CStr(games(r, c)))) > 0 Then
+            If VarType(games(r, c)) <> vbString Or InStr(Trim$(CStr(games(r, c))), " ") = 0 Then Exit Function
+        End If
+    Next r
+    If lvl.first_example > 0 Then
+        For r = lvl.first_example To lvl.last_example
+            If Len(Trim$(lvl.labels.Cells(r, c).Text)) > 0 Then Exit Function
+        Next r
+    End If
+    is_remark = True
+End Function
+
+' The game number is passed to the function as well when a table away from the questions
+' has a column with the same header as the level table's first column, "Game #": the
+' game is then a key into that table. "" when it is not passed.
+Private Function game_name(ByRef lvl As LevelRows) As String
+    Dim header As String
+    If split_case Or lvl.cols(1) < FIRST_INPUT_COL Then Exit Function
+    header = Trim$(lvl.labels.Cells(lvl.header_row, 2).Text)
+    If Not is_header_elsewhere(header) Then Exit Function
+    game_name = argument_name(header)
+    If Len(game_name) = 0 Then game_name = "game"
+End Function
 
 Private Function last_game_row() As Long
     Dim n As Long
@@ -282,9 +355,10 @@ End Function
 ' so a table must not have one of them as its name.
 Public Function input_names() As String
     Dim n As Long, i As Long, names() As String, width As Long
-    input_names = "|" & ROW_NAME & "|"
+    input_names = "|" & ROW_NAME & "|" & FILL_ROW & "|"
     For n = 1 To number_of_levels
         If levels(n).first_game > 0 Then
+            If Len(game_name(levels(n))) > 0 Then input_names = input_names & game_name(levels(n)) & "|"
             width = IIf(levels(n).whole_block, levels(n).cols(levels(n).col_count) - levels(n).cols(1) + 1, levels(n).col_count)
             If name_inputs(levels(n), width, names) Then
                 For i = 1 To width: input_names = input_names & names(i) & "|": Next i
@@ -300,6 +374,11 @@ Public Function level_note(ByVal n As Long) As String
         level_note = .last_game - .first_game + 1 & " games in rows " & .first_game & " to " & .last_game & _
             IIf(.first_example > 0, "; example row " & .first_example, "; no example row") & _
             "; inputs " & input_range(levels(n), .first_game, .last_game) & "; function l" & n & ", inputs kept in games" & n
+        If Len(game_name(levels(n))) > 0 Then level_note = level_note & "; the game number is passed as " & game_name(levels(n)) & _
+            ", because a table on another sheet has that column"
+        If .fill_col > 0 Then level_note = level_note & "; the fills of the inputs are written from " & column_letter(.fill_col) & _
+            " on, named by " & .fills_from & ", and passed as " & FILL_ROW
+        If Len(.left_out) > 0 Then level_note = level_note & "; " & .left_out
     End With
 End Function
 
@@ -319,6 +398,7 @@ Public Sub write_level_cells()
                               " to make room for Level " & n & ".", "write_level_cells")
                 answers.ClearContents
             End If
+            Call write_input_fills(levels(n))
             write_python_cell answers.Cells(1, 1), level_code(n)
             Call name_jump("L" & n, answers.Cells(1, 1))
             If takes_row(levels(n)) Then Call write_row_indexes(levels(n))
@@ -334,22 +414,45 @@ Private Function level_code(ByVal n As Long) As String
     Dim lvl As LevelRows, names() As String, i As Long, k As Long, width As Long, named As Boolean
     Dim fn As String, code As String, args As String, letters As String, each_game As String
     Dim shown() As Long, count As Long, r As Long, label As String, known As Boolean
+    Dim game As String, games As String, source As String, target As String
 
     lvl = levels(n)
     fn = "l" & n
     width = IIf(lvl.whole_block, lvl.cols(lvl.col_count) - lvl.cols(1) + 1, lvl.col_count)
-    named = name_inputs(lvl, width, names)
+    named = is_named(lvl, width, names)
     If named Then
         For i = 1 To width
             args = args & IIf(i > 1, ", ", "") & names(i)
             letters = letters & IIf(i > 1, ",", "") & Mid$("xyz", i, 1)
         Next i
-        each_game = "xround(" & fn & "(" & letters & ")) for " & letters & " in "
     Else
         args = ROW_NAME
+        letters = "x"
         width = 0           ' one argument, but read as rows
-        each_game = "xround(" & fn & "(x)) for x in "
     End If
+    games = inputs_read(lvl, width, lvl.first_game, lvl.last_game)
+    source = "games" & n
+    target = letters
+
+    ' The game number goes in front and the fills of the inputs behind. Both are read
+    ' beside the inputs, game by game.
+    game = game_name(lvl)
+    If Len(game) > 0 Then
+        For i = 1 To width
+            If names(i) = game Then game = game & "_n"
+        Next i
+        args = game & ", " & args
+        games = "list(zip(" & column_read(2, lvl.first_game, lvl.last_game) & ", " & zip_parts(lvl, width, lvl.first_game, lvl.last_game) & "))"
+        letters = "g," & letters
+        target = letters
+    End If
+    If lvl.fill_col > 0 Then
+        args = args & ", " & FILL_ROW
+        source = "zip(games" & n & ", games" & n & "_fill)"
+        target = IIf(Len(game) > 0, "(" & letters & ")", letters) & ", f"
+        letters = letters & ", f"
+    End If
+    each_game = "xround(" & fn & "(" & letters & ")) for " & target & " in "
 
     ' Any tables of the level's own, the function, one section for each example and then
     ' the games. A debug copy leaves out everything under OTHER_GAMES, so that heading
@@ -367,6 +470,7 @@ Private Function level_code(ByVal n As Long) As String
             label = "Example" & n & IIf(count > 1, example_letter(k), "")
         End If
         code = code & "#" & label & NOT_ROUNDED & vbLf
+        If Len(game) > 0 Then code = code & game & " = xl(""" & absolute_ref("B" & r) & """)" & vbLf
         If named Then
             For i = 1 To width
                 code = code & names(i) & " = xl(""" & absolute_ref(column_letter(lvl.cols(i)) & r) & """)" & vbLf
@@ -374,6 +478,7 @@ Private Function level_code(ByVal n As Long) As String
         Else
             code = code & ROW_NAME & " = xl(""" & absolute_ref(input_range(lvl, r, r)) & """).values[0]" & vbLf
         End If
+        If lvl.fill_col > 0 Then code = code & FILL_ROW & " = xl(""" & absolute_ref(fill_range(lvl, r, r)) & """).values[0]" & vbLf
         known = False
         If lvl.first_example > 0 Then known = Len(lvl.sheet.Range(ANSWER_COLUMN & r).Formula) > 0
         If known Then code = code & EXPECTED_NAME & " = xl(""" & absolute_ref(ANSWER_COLUMN & r) & """)" & vbLf
@@ -381,10 +486,74 @@ Private Function level_code(ByVal n As Long) As String
                IIf(known, " (expected {" & EXPECTED_NAME & "})", "") & """)" & vbLf & vbLf
     Next k
 
-    level_code = code & OTHER_GAMES & vbLf & _
-        "games" & n & " = " & inputs_read(lvl, width, lvl.first_game, lvl.last_game) & vbLf & _
-        "ans" & n & " = [" & each_game & "games" & n & "]" & vbLf & _
-        "ans" & n
+    level_code = code & OTHER_GAMES & vbLf & "games" & n & " = " & games & vbLf
+    If lvl.fill_col > 0 Then
+        level_code = level_code & "games" & n & "_fill = xl(""" & absolute_ref(fill_range(lvl, lvl.first_game, lvl.last_game)) & """).values" & vbLf
+    End If
+    level_code = level_code & "ans" & n & " = [" & each_game & source & "]" & vbLf & "ans" & n
+End Function
+
+' One name for each input, or one row. A level whose inputs have fills that mean
+' something takes rows, so that the fills can be a row beside it.
+Private Function is_named(ByRef lvl As LevelRows, ByVal width As Long, ByRef names() As String) As Boolean
+    If lvl.fill_col = 0 Then is_named = name_inputs(lvl, width, names)
+End Function
+
+' The inputs of each game as items for zip(): one read for each named column, or the rows.
+Private Function zip_parts(ByRef lvl As LevelRows, ByVal width As Long, ByVal first_row As Long, ByVal last_row As Long) As String
+    Dim i As Long
+    If width = 0 Then
+        zip_parts = "xl(""" & absolute_ref(input_range(lvl, first_row, last_row)) & """).values"
+    Else
+        For i = 1 To width
+            zip_parts = zip_parts & IIf(i > 1, ", ", "") & column_read(lvl.cols(i), first_row, last_row)
+        Next i
+    End If
+End Function
+
+Private Function column_read(ByVal col As Long, ByVal first_row As Long, ByVal last_row As Long) As String
+    column_read = "xl(""" & absolute_ref(column_range(col, first_row, last_row)) & """)[0]"
+End Function
+
+' === The fills of the inputs ==================================================
+
+' xl() reads values and never fills. Where the fills of a level's inputs say more than
+' the values and a colour key names them, the words go two columns right of everything in
+' the level's rows, in the shape of the inputs: lfill[2] is then the fill of ldata[2].
+Private Sub write_input_fills(ByRef lvl As LevelRows)
+    Dim words() As Variant, cells As Variant, from As String, top As Long, r As Long, c As Long, far As Long, c0 As Long, c1 As Long
+    On Error GoTo ErrorHandler
+    If lvl.cols(1) < FIRST_INPUT_COL Then Exit Sub
+    top = IIf(lvl.first_example > 0, lvl.first_example, lvl.first_game)
+    c0 = lvl.cols(1): c1 = lvl.cols(lvl.col_count)
+    If Not input_fills(lvl.sheet.Name, top, c0, lvl.last_game, c1, words, from) Then Exit Sub
+    If UBound(words, 1) <> lvl.last_game - top + 1 Or UBound(words, 2) <> c1 - c0 + 1 Then Exit Sub
+    cells = lvl.labels.Range(lvl.labels.Cells(lvl.header_row, 1), lvl.labels.Cells(lvl.last_game, lvl.last_col + 1)).Value
+    far = c1
+    For r = 1 To UBound(cells, 1)
+        For c = UBound(cells, 2) To far + 1 Step -1
+            If IsError(cells(r, c)) Then
+                far = c
+            ElseIf Len(CStr(cells(r, c))) > 0 Then
+                far = c
+            End If
+            If far = c Then Exit For
+        Next c
+    Next r
+    With lvl.sheet
+        .Cells(top, far + 2).Resize(UBound(words, 1), UBound(words, 2)).Value = words
+        .Cells(lvl.header_row, far + 2).Value = "Fills of " & column_letter(c0) & ":" & column_letter(c1) & ", named by " & from
+        .Cells(lvl.header_row, far + 2).Font.Bold = True
+    End With
+    lvl.fill_col = far + 2
+    lvl.fills_from = from
+    Exit Sub
+ErrorHandler:
+    Call LogError(Err.Number, Err.Description, "write_input_fills")
+End Sub
+
+Private Function fill_range(ByRef lvl As LevelRows, ByVal first_row As Long, ByVal last_row As Long) As String
+    fill_range = column_letter(lvl.fill_col) & first_row & ":" & column_letter(lvl.fill_col + lvl.cols(lvl.col_count) - lvl.cols(1)) & last_row
 End Function
 
 ' The rows shown as examples: the level's example rows, or its first game row when it has none.
@@ -408,7 +577,7 @@ End Function
 Private Function takes_row(ByRef lvl As LevelRows) As Boolean
     Dim names() As String, width As Long
     width = IIf(lvl.whole_block, lvl.cols(lvl.col_count) - lvl.cols(1) + 1, lvl.col_count)
-    takes_row = Not name_inputs(lvl, width, names)
+    takes_row = Not is_named(lvl, width, names)
 End Function
 
 ' Such a level is solved with ldata[0], ldata[2] and so on, so the positions go in the row
@@ -470,7 +639,7 @@ Private Function name_inputs(ByRef lvl As LevelRows, ByVal width As Long, ByRef 
     If width > MOST_NAMED_INPUTS Or width <> lvl.col_count Then Exit Function
     ReDim names(1 To width)
     For i = 1 To width
-        names(i) = argument_name(lvl.labels.Cells(lvl.header_row, lvl.cols(i)).Text)
+        names(i) = argument_name(lvl.labels.Cells(lvl.header_row, lvl.cols(i)).Text, True)
         If Len(names(i)) = 0 Then Exit Function
     Next i
     For i = 1 To width                      ' City, City becomes city, city2
@@ -516,9 +685,15 @@ End Function
 ' track_phase and "Input Resources and Quantities" input_resources. One word alone is
 ' swapped when Python needs it for something else, so "Time" gives clock.
 ' "" when the header has nothing to make a name from.
-Public Function argument_name(ByVal header As String) As String
+' For an argument (whole) the last word counts most, because it says what the thing is:
+' all the words when they fit in 20 characters, otherwise the leading words that leave
+' room for the last. "Player Number List" gives player_number_list, and "Training Dummy
+' Move List" training_dummy_list.
+Public Function argument_name(ByVal header As String, Optional ByVal whole As Boolean = False) As String
     Dim words() As String, count As Long, i As Long, name As String, used As Long
     count = header_words(header, words)
+    If whole Then name = long_name(words, count)
+    If Len(name) > 0 Then used = 2: count = 0
     For i = 1 To count
         If Not in_list(words(i), SMALL_WORDS) Then
             words(i) = swap_word(words(i), ORDINALS)
@@ -539,6 +714,32 @@ Public Function argument_name(ByVal header As String) As String
     If name Like "#*" Then Exit Function                ' 365 or 4x4
     If in_list(name, NOT_NAMES) Or name Like "l#" Or name Like "games#" Or name Like "ans#" Then name = name & "_in"
     argument_name = name
+End Function
+
+Private Function long_name(ByRef words() As String, ByVal count As Long) As String
+    Dim kept() As String, n As Long, i As Long, k As Long, name As String
+    ReDim kept(1 To count + 1)
+    For i = 1 To count
+        If Not in_list(words(i), SMALL_WORDS) Then n = n + 1: kept(n) = swap_word(words(i), ORDINALS)
+    Next i
+    For k = n - 1 To 1 Step -1
+        name = ""
+        For i = 1 To k
+            name = with_word(name, kept(i))
+        Next i
+        name = with_word(name, kept(n))
+        If Len(name) <= LONGEST_INPUT Then long_name = name: Exit Function
+    Next k
+End Function
+
+Private Function with_word(ByVal name As String, ByVal word As String) As String
+    If Len(name) = 0 Then
+        with_word = word
+    ElseIf word Like "#" Or word Like "##" Then
+        with_word = name & word                     ' City 1 gives city1
+    Else
+        with_word = name & "_" & word
+    End If
 End Function
 
 ' Lower-case words of letters and digits. Text in brackets is dropped, accents are
@@ -696,6 +897,59 @@ End Function
 Private Function has_bonus_word(ByVal text As String) As Boolean
     text = FoldText(text)
     has_bonus_word = InStr(text, "bon") > 0 Or InStr(text, "trivia") > 0
+End Function
+
+' === Checks ===================================================================
+
+' A case can come with an Answers sheet and no check beside its questions, so that nothing
+' scores. Its games and bonuses then get the usual check in column F. The example's own
+' check is the pattern when it has one, so that answers are compared the way the author
+' meant; otherwise it is the check most cases use. A row gets one only when the Answers
+' sheet has the same game in the same row, with an answer.
+Public Sub write_missing_checks()
+    Dim key As Worksheet, ws As Worksheet, n As Long, r As Long, pattern As String, usual As String, done As Long
+    On Error GoTo ErrorHandler
+    If split_case Then Exit Sub
+    For Each ws In attempt_workbook.Worksheets
+        If LCase$(ws.Name) Like "answer*" And key Is Nothing Then Set key = ws
+    Next ws
+    If key Is Nothing Then Exit Sub
+    Set ws = case_worksheet
+    usual = "=IF(ISBLANK(RC[-1]),0,IF(RC[-1]='" & Replace(key.Name, "'", "''") & "'!RC[-1],1,-1))"
+    For n = 1 To number_of_levels
+        With levels(n)
+            pattern = ""
+            If .first_game > 0 Then
+                If Application.WorksheetFunction.CountA(ws.Range("F" & .first_game & ":F" & .last_game)) = 0 Then pattern = usual
+            End If
+            If Len(pattern) > 0 And .first_example > 0 Then
+                If ws.Cells(.first_example, 6).HasFormula Then
+                    If InStr(1, ws.Cells(.first_example, 6).Formula, key.Name & "!", vbTextCompare) > 0 Then pattern = ws.Cells(.first_example, 6).FormulaR1C1
+                End If
+            End If
+            If Len(pattern) > 0 Then
+                For r = .first_game To .last_game
+                    If has_same_game(ws, key, r) Then ws.Cells(r, 6).FormulaR1C1 = pattern: done = done + 1
+                Next r
+            End If
+        End With
+    Next n
+    If done = 0 Then Exit Sub               ' the levels have their checks, so the bonuses are as the author left them
+    For r = 1 To first_header_row() - 1
+        If is_bonus_row(case_copy, r) And Len(ws.Cells(r, 6).Formula) = 0 Then
+            If has_same_game(ws, key, r) Then ws.Cells(r, 6).FormulaR1C1 = usual: done = done + 1
+        End If
+    Next r
+    Call LogError(0, "The case has no checks in column F, so " & done & " were written against " & key.Name & ".", "write_missing_checks")
+    Exit Sub
+ErrorHandler:
+    Call LogError(Err.Number, Err.Description, "write_missing_checks")
+End Sub
+
+Private Function has_same_game(ByVal ws As Worksheet, ByVal key As Worksheet, ByVal r As Long) As Boolean
+    If IsError(key.Cells(r, 2).Value) Or IsError(ws.Cells(r, 2).Value) Then Exit Function
+    If Len(CStr(ws.Cells(r, 2).Value)) = 0 Or Len(key.Cells(r, 5).Formula) = 0 Then Exit Function
+    has_same_game = (CStr(key.Cells(r, 2).Value) = CStr(ws.Cells(r, 2).Value))
 End Function
 
 ' === Current Score ============================================================

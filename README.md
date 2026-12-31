@@ -15,6 +15,8 @@ It needs Excel for Windows with Microsoft 365 and Python in Excel.
 3. Open it. On the Prep sheet, fill in the case's folder (C1), the case's file name (C2) and a name for your solution, ending in .xlsm (C3).
 4. Click Setup. It saves the template, so the three inputs are still there if you want to run it again. After a few seconds your solution file is ready: each level has a Python cell to finish, and its tables and maps are loaded.
 
+A map is loaded under the name of its sheet. Its cell values are in that map, its colours in a second one named `<map>_fill`, and the table that explains it is `<map>_legend`. The [kit user guide](docs/python-kit-user-guide.md#what-setup-loads-with-a-map) shows how to use them together.
+
 Setup itself runs on your computer and goes to no web address. Python in Excel runs the finished Python cells in Microsoft's cloud, as it does for any workbook, and no AI model is involved there either. `tools/no_ai_check.py` checks the code for this after every change. It lets one thing through: the Python Kit Diagram button of the ribbon opens a page in your browser. That page is a file the workbook writes from its own copy of the [kit diagram](docs/python-kit-diagram.html), which has no link to the web.
 
 ## What is in the repo

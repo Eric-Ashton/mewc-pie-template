@@ -61,8 +61,8 @@ class XRng(tuple):
         if isinstance(box, str):
             ends = [XAd(part) for part in box.split("!")[-1].split(":")]
             box = (*ends[0], *ends[-1])
-        elif len(box) == 2:
-            box = (*XAd(box[0]), *XAd(box[1]))
+        elif len(box) == 2:     # two corners, or one address as (row, col): a range of one cell
+            box = (*XAd(box[0]), *XAd(box[1])) if isinstance(box[0], (str, tuple)) else (*box, *box)
         top, left, bottom, right = [int(part) for part in box]
         return super().__new__(cls, (min(top, bottom), min(left, right), max(top, bottom), max(left, right)))
     shape = property(lambda self: (self[2] - self[0] + 1, self[3] - self[1] + 1))
@@ -83,4 +83,4 @@ class XRng(tuple):
 """def xcol(col):
 class XAd(tuple):   XAd("AA54"), .row, .col, + way, - other, .go(way, steps=1), .near(size=1, diag=1)
 def xdist(first, second, diag=1):
-class XRng(tuple):   XRng("B4:C5"), .shape, .go(way, steps=1), .grow(down=0, right=0, up=0, left=0), .cells()"""
+class XRng(tuple):   XRng("B4:C5"), XRng(ad), .shape, .go(way, steps=1), .grow(down=0, right=0, up=0, left=0), .cells()"""

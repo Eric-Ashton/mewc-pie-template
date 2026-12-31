@@ -57,6 +57,9 @@ class XMap:
         rows = [(str(spot), *spot, value, *[layer[spot] for layer in maps]) for spot in self.rng.cells()
                 for value in [self[spot]] if blanks or value is not None and value != ""]
         return pd.DataFrame(rows, columns=["ad", "row", "col", "value", *layers])
+    def counts(self):
+        """Each distinct value with the number of cells that hold it, most common first: [("Grass", 581), ("Rock", 334)]."""
+        return xcounts(self)
     def find(self, what):
         """Addresses whose value equals what, or passes what(value)."""
         test = what if callable(what) else lambda value: value == what
@@ -96,6 +99,6 @@ class XMap:
         return XMap(moved, (self.top, self.left))
 
 """class XMap:   XMap(xl("Sheet!C3:AO41"), "C3")
-   m[ad], m["B4:C5"], .a, .df, .rng, .num(fill=0), .copy(), .cells(), .table(blanks=False, **layers), .find(what)
+   m[ad], m["B4:C5"], .a, .df, .rng, .num(fill=0), .copy(), .cells(), .table(blanks=False, **layers), .counts(), .find(what)
    .near(spot, size=1, diag=1), .go(spot, way, steps=1, wrap=False), .ray(spot, way, stop=None, last=False)
    .rot(turns=1), .flip(mirror), .shift(way, steps=1, fill=None, wrap=False)"""

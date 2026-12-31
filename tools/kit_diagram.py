@@ -182,6 +182,7 @@ CLASSES = [
         ("Make one", [
             ('XRng("B4:C5")', "XRng", "From text.", 'XRng("B4:C5")'),
             ('XRng("C5", "B4")', "XRng", "From two corners, in any order.", 'XRng("C5", "B4")'),
+            ('XRng(ad)', "XRng", "From one address, as text, tuple or XAd: a range of one cell.", 'XRng(XAd("C3"))'),
             ("XRng(4, 2, 5, 3)", "XRng", "From top, left, bottom, right.", "XRng(4, 2, 5, 3)"),
         ]),
         ("Data", [
@@ -228,6 +229,7 @@ CLASSES = [
         ]),
         ("Methods: the cells", [
             (".cells()", "list[(XAd, value)]", "Every cell that is not blank, row by row. No arguments.", [], "maze.cells()[:2]"),
+            (".counts()", "list[(value, count)]", "Each different value with the number of cells that hold it, most common first. Blanks are left out. No arguments.", [], "maze.counts()[:2]"),
             (".find(what)", "list[XAd]", "The cells that hold a value.", [
                 ("what", "value | function", "A value to equal, or a test `value → bool`."),
             ], 'maze.find("E")'),
@@ -423,8 +425,11 @@ CELLS = [
             ("value", "any", "One value."),
         ], ['xblank("")', "xblank(0)"]),
         fn_card("xflat(*things)", "list", "Every value in any mix of things, as one flat list with the blanks left out.", [
-            ("things", "DataFrame | Series | array | XMap | list | tuple | set | value", "As many as you like, in any mix."),
+            ("things", "DataFrame | Series | array | XMap | list | tuple | set | dict | value", "As many as you like, in any mix. A dict counts as its values."),
         ], ['xflat([1, None, [2, ""]], 3)']),
+        fn_card("xcounts(*things)", "list[(value, count)]", "Each different value in any mix of things with how often it occurs, most common first.", [
+            ("things", "DataFrame | Series | array | XMap | list | tuple | set | dict | value", "The same as for `xflat`. A dict of maps counts across all of them."),
+        ], ['xcounts(["a", "b", "a"])']),
         fn_card("xmoves(route)", "list[(rows, cols)]", "A route in any spelling as single steps.", [
             ("route", "str | list[str]", "`\"↑↑→\"`, `\"U2 R3\"`, `\"3 ↑ 2 →\"`, `\"N,E,E\"` or `[\"NE3\", \"S\"]`."),
         ], ['xmoves("U2 R")']),

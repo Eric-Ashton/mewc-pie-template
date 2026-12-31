@@ -37,8 +37,7 @@ Public Type Grid
     held() As Byte          ' holds a value, or is merged into a cell that does
     occ() As Byte           ' held or filled
     gone() As Byte          ' already part of a map
-    values_sheet As String  ' copies with the fills written out, made by colour_maps
-    fills_sheet As String
+    fills_sheet As String   ' the copy with the fills written out, made by colour_maps
     wide() As Double        ' column widths and row heights in points
     high() As Double
 End Type
@@ -70,7 +69,8 @@ Public Type Block
     note As String
     name As String          ' filled in by block_code
     name_from As String
-    copied As Long          ' VALUES_COPY or FILLS_COPY when colour_maps made a copy
+    copied As Long          ' FILLS_COPY when colour_maps made a copy of its sheet
+    no_values As Boolean    ' a map without a value in any cell: only its fills are loaded
     fill_name As String     ' the variable that holds its fills
     colours As String       ' where the words for the fills came from
     loaded_in As String
@@ -798,7 +798,17 @@ Private Sub map_in_strip(ByVal sheet As Long, ByRef s As Grid, ByRef strip_ As S
     If is_one_note(s, u) Then Exit Sub
     If strip_.c0 = u.c0 Or strip_.c1 = u.c1 Then If middle_of_table(s, u) Then Exit Sub
     u = grow(s, u, strip_.wide)
-    i = new_block(sheet, u, "Map")
+    For i = 1 To block_count                ' two strips can grow into one and the same map
+        If blocks(i).sheet = sheet And blocks(i).kind = "Map" And blocks(i).count = 0 Then
+            If overlap(blocks(i).area, u) Then Exit For
+        End If
+    Next i
+    If i <= block_count Then
+        u = around(blocks(i).area, u)
+        blocks(i).area = u
+    Else
+        i = new_block(sheet, u, "Map")
+    End If
     Call use_up(s, u.r0, u.c0, u.r1, u.c1)
     Call use_up(s, big.r0, big.c0, big.r1, big.c1)
     For i = 1 To 2

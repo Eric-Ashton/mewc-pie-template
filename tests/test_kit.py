@@ -166,6 +166,13 @@ class Addresses(KitCase):
         rng = self.k["XRng"]("C5:B4")
         self.assertEqual((str(rng), rng.shape, "B5" in rng, "D5" in rng), ("B4:C5", (2, 2), True, False))
 
+    def test_one_address_is_a_range_of_one_cell(self):
+        XRng, XAd = self.k["XRng"], self.k["XAd"]
+        for one in ("C3", XAd("C3"), (3, 3), [3, 3]):
+            self.assertEqual((str(XRng(one)), XRng(one).cells()), ("C3:C3", ["C3"]))
+        for corners in (("B4", "C5"), ((4, 2), (5, 3)), (XAd("C5"), XAd("B4")), (4, 2, 5, 3)):
+            self.assertEqual(str(XRng(*corners)), "B4:C5")      # two corners and four numbers are as before
+
 
 class Maps(KitCase):
     def setUp(self):
@@ -175,6 +182,14 @@ class Maps(KitCase):
     def test_lookup_uses_sheet_addresses(self):
         self.assertEqual((self.m["C3"], self.m["E5"], self.m["A1"], str(self.m.rng)), ("S", "E", None, "C3:E5"))
         self.assertEqual(self.m.find("E"), ["E5"])
+
+    def test_counts_lists_the_values_most_common_first(self):
+        self.assertEqual(self.m.counts(), [("#", 3), ("S", 1), ("E", 1)])
+        mixed = self.k["XMap"]([[1, "1", None], [1, "", 2.5]], "A1")
+        self.assertEqual(mixed.counts(), [(1, 2), ("1", 1), (2.5, 1)])      # the number 1 and the text "1" stay apart
+        self.assertEqual(self.k["xcounts"]({"one": self.m, "two": self.m})[0], ("#", 6))
+        self.assertEqual(self.k["xcounts"](["a", "b"], ["a"], "a"), [("a", 3), ("b", 1)])
+        self.assertEqual(self.k["xflat"]({"k": [1, None]}, {"m": mixed["A1:A1"]}), [1, 1])
 
     def test_table_has_one_row_per_cell(self):
         fills = self.k["XMap"]([["red", None, None], [None, None, None], [None, "blue", "red"]], "C3")
