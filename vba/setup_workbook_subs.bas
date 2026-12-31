@@ -126,10 +126,12 @@ Public Sub setup_workbook()
     Call classify_case
     Err.Clear: Call TimeMark("08 classify_rows")
     Call record_levels
+    Call write_missing_checks
     Err.Clear: Call TimeMark("09 record_levels")
     Call find_case_blocks
     Err.Clear: Call TimeMark("09 find_blocks")
     Call make_colour_copies
+    Call name_legends
     Call note_all_doubts
     Err.Clear: Call TimeMark("09 make_colour_copies")
     Call create_all_games_worksheet

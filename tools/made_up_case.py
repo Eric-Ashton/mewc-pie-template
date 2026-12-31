@@ -153,7 +153,7 @@ def build(seed, kind="plain"):
     for i, colour in enumerate(COLOURS):
         s.put(3 + i, wide + 5, [[None]], fill=colour)
         s.put(3 + i, wide + 6, [[kinds[i]]])
-    want.append(("Land", box(2, 2, 1 + high, 1 + wide), {"Map"}, "Land values"))
+    want.append(("Land", box(2, 2, 1 + high, 1 + wide), {"Map"}, "_fill = XMap(xl(\"'Land fills'!"))      # colours are always in the fill twin
 
     case["B2"], case["B2"].font = f"Made up {seed}", BOLD
     for k in range(4, 10):

@@ -14,6 +14,10 @@ Option Private Module
 Private Const LONGEST_NAME As Long = 15
 Private Const LONGEST_TITLE As Long = 40        ' a longer text is a sentence, not a title
 Private Const CELL_LIMIT As Long = 7500         ' Excel stops at 8,192; this leaves room for edits
+Private Const MOST_VALUES As Long = 12          ' a map with more different values than this does not list them
+' An emoji can carry the selector U+FE0F, which nothing shows. A typed emoji has none, so
+' it does not equal the one in the cell; the print of such a map says so.
+Private Const SELECTOR_NOTE As String = "Note: symbols here end in the hidden character U+FE0F. Copy them from the sheet: a typed one differs."
 
 Private order() As Long         ' the blocks to show, in tab order
 Private order_count As Long
@@ -132,6 +136,9 @@ Private Sub name_block(ByVal i As Long, ByVal only_one As Boolean, ByVal inputs 
         End If
         If blocks(i).kind = "Map collection" Then tries(5) = "Maps" Else tries(5) = "Tables"
         from(5) = "what it is"
+        If blocks(i).level <= 0 Then                    ' Area 1, Area 2 ... are the areas
+            tries(4) = plural_of(shared_word(i, "")): from(4) = "what its parts are called"
+        End If
     End If
     k = IIf(is_map(blocks(i)) And only_one, 2, 1)
     tries(k) = title: from(k) = "title in " & at
@@ -180,6 +187,28 @@ Public Function new_name(ByVal name As String, ByVal suffix As String) As String
     new_name = name
 End Function
 
+' A name made from another one, such as tiles_fill or tiles_legend. It is never cut
+' short, so it can be guessed from the map's name; a number follows when it is taken.
+Public Function whole_name(ByVal name As String) As String
+    Dim n As Long, base As String
+    base = name: n = 1
+    Do While InStr(used_names, "|" & name & "|") > 0
+        n = n + 1: name = base & "_" & n
+    Loop
+    used_names = used_names & name & "|"
+    whole_name = name
+End Function
+
+Private Function plural_of(ByVal word As String) As String
+    If Len(word) = 0 Or Right$(word, 1) = "s" Then
+        plural_of = word
+    ElseIf word Like "*[!aeiou]y" Then
+        plural_of = Left$(word, Len(word) - 1) & "ies"
+    Else
+        plural_of = word & "s"
+    End If
+End Function
+
 ' name and suffix in at most 15 characters: whole words go first, then letters.
 Private Function with_suffix(ByVal name As String, ByVal suffix As String) As String
     Do While Len(name) + Len(suffix) > LONGEST_NAME And InStr(name, "_") > 0
@@ -226,6 +255,22 @@ Private Function in_other_block(ByVal i As Long, ByVal r As Long, ByVal c As Lon
             End With
         End If
     Next j
+End Function
+
+' True when a table on a sheet without questions has this text as one of its headers.
+Public Function is_header_elsewhere(ByVal text As String) As Boolean
+    Dim i As Long, c As Long
+    text = LCase$(Trim$(text))
+    If Not text Like "*[a-z]*" Then Exit Function
+    For i = 1 To block_count
+        With blocks(i)
+            If .count = 0 And .headed And is_loaded(blocks(i)) And Not is_map(blocks(i)) And Not grids(.sheet).on_case Then
+                For c = .area.c0 To .area.c1
+                    If LCase$(Trim$(grids(.sheet).txt(.area.r0, c))) = text Then is_header_elsewhere = True: Exit Function
+                Next c
+            End If
+        End With
+    Next i
 End Function
 
 ' === What to look at twice ====================================================
@@ -336,26 +381,107 @@ End Function
 
 ' The lines for one block, ending with a print that says what it is.
 Private Function load_code(ByVal i As Long) As String
-    If is_map(blocks(i)) Then
-        load_code = map_code(i, blocks(i).name, IIf(blocks(i).copied = VALUES_COPY, VALUES_COPY, 0))
+    If is_map(blocks(i)) Then           ' a map that is all colour has nothing but its fills
+        If Not blocks(i).no_values Then load_code = map_code(i, blocks(i).name, 0)
     Else
         load_code = table_code(i)
     End If
 End Function
 
-' The same for the fills of a map that has values too.
+' The same for the fills of a map, which are loaded from the fills copy of its sheet.
 Private Function fill_code(ByVal i As Long) As String
     If is_map(blocks(i)) And blocks(i).copied = FILLS_COPY Then fill_code = map_code(i, blocks(i).fill_name, FILLS_COPY)
 End Function
 
+' The print says what the map holds when that is a short list: each value with the
+' number of cells it is in, most common first.
 Private Function map_code(ByVal i As Long, ByVal name As String, ByVal copied As Long) As String
+    Dim more As String
+    If few_kinds(i, copied = FILLS_COPY) Then
+        more = "\nValues: {" & IIf(blocks(i).kind = "Map", name & ".counts()", "xcounts(" & name & ")") & "}"
+    End If
+    If copied = 0 Then If has_selector(i) Then more = more & "\n" & SELECTOR_NOTE
     If blocks(i).kind = "Map" Then
         map_code = name & " = " & map_call(i, copied) & vbLf & _
-            "print(f""Map: " & name & " \nShape: {" & name & ".shape}\n"")" & vbLf
+            "print(f""Map: " & name & " \nShape: {" & name & ".shape}" & more & "\n"")" & vbLf
     Else
         map_code = name & " = {" & vbLf & part_lines(i, copied) & "}" & vbLf & _
-            "print(f""Maps: " & name & " \nKeys: {list(" & name & ")}\n"")" & vbLf
+            "print(f""Maps: " & name & " \nKeys: {list(" & name & ")}" & more & "\n"")" & vbLf
     End If
+End Function
+
+' True when a map, or all the maps of a collection together, hold 1 to 12 different
+' values, or that many different fills.
+Private Function few_kinds(ByVal i As Long, ByVal fills As Boolean) As Boolean
+    Dim parts() As Long, n As Long, p As Long, r As Long, c As Long, seen As Object, last As Long
+    Set seen = CreateObject("Scripting.Dictionary")
+    Call list_parts(i, parts, n)
+    For p = 1 To n
+        With blocks(parts(p))
+            For c = .area.c0 To .area.c1
+                For r = .area.r0 To .area.r1
+                    If fills Then
+                        If grids(.sheet).fill(r, c) <> last Then
+                            last = grids(.sheet).fill(r, c)
+                            If last <> 0 Then seen(last) = 1
+                        End If
+                    ElseIf grids(.sheet).kind(r, c) <> 0 Then
+                        seen(grids(.sheet).kind(r, c) & grids(.sheet).txt(r, c)) = 1
+                    End If
+                Next r
+                If seen.count > MOST_VALUES Then Exit Function
+            Next c
+        End With
+    Next p
+    few_kinds = seen.count > 0
+End Function
+
+Private Function has_selector(ByVal i As Long) As Boolean
+    Dim parts() As Long, n As Long, p As Long, r As Long, c As Long
+    Call list_parts(i, parts, n)
+    For p = 1 To n
+        With blocks(parts(p))
+            For c = .area.c0 To .area.c1
+                For r = .area.r0 To .area.r1
+                    If grids(.sheet).kind(r, c) = 1 Then
+                        If InStr(grids(.sheet).txt(r, c), ChrW$(&HFE0F)) > 0 Then has_selector = True: Exit Function
+                    End If
+                Next r
+            Next c
+        End With
+    Next p
+End Function
+
+' A two-column table is looked up by its first column when the values there are all
+' different. Two columns of the same thing are two columns of data: every row has a
+' number in both or a text in both, and most rows a number ("59, 47" down to "120+, 84+").
+' A first column that counts 0 or 1, 2, 3 is a key all the same: a rank with what it earns.
+Private Function is_keyed(ByVal i As Long) As Boolean
+    Dim r As Long, n As Long, both As Long, text As String, seen As Object, alike As Boolean, counting As Boolean, start As Double
+    If blocks(i).colour_key Then is_keyed = True: Exit Function
+    Set seen = CreateObject("Scripting.Dictionary")
+    alike = True: counting = True
+    With blocks(i)
+        For r = .area.r0 + IIf(.headed, 1, 0) + .skip To .area.r1
+            text = grids(.sheet).txt(r, .area.c0)
+            If Len(text) > 0 Then
+                If seen.Exists(text) Then Exit Function
+                seen(text) = 1
+                n = n + 1
+                If grids(.sheet).kind(r, .area.c0) <> 2 Then
+                    counting = False
+                ElseIf counting Then
+                    If n = 1 Then start = Val(text): counting = (start = 0 Or start = 1)
+                    If Val(text) <> start + n - 1 Then counting = False
+                End If
+                If grids(.sheet).kind(r, .area.c1) <> 0 Then
+                    If grids(.sheet).kind(r, .area.c1) <> grids(.sheet).kind(r, .area.c0) Then alike = False
+                    If grids(.sheet).kind(r, .area.c1) = 2 And grids(.sheet).kind(r, .area.c0) = 2 Then both = both + 1
+                End If
+            End If
+        Next r
+    End With
+    is_keyed = counting Or Not alike Or both * 2 < n Or n = 0
 End Function
 
 Private Function table_code(ByVal i As Long) As String
@@ -400,7 +526,8 @@ Private Function table_code(ByVal i As Long) As String
             table_code = name & " = " & read & vbLf
             If cols_of(b) = 1 And blocks(i).headed Then
                 table_code = name & " = " & read & ".iloc[:, 0]" & vbLf & series_print(name)
-            ElseIf (blocks(i).colour_key And blocks(i).copied = 0) Or cols_of(b) <> 2 Or grids(blocks(i).sheet).txt(b.r0, b.c0) = grids(blocks(i).sheet).txt(b.r0, b.c1) Then
+            ElseIf (blocks(i).colour_key And blocks(i).copied = 0) Or cols_of(b) <> 2 Or Not is_keyed(i) Or _
+                   grids(blocks(i).sheet).txt(b.r0, b.c0) = grids(blocks(i).sheet).txt(b.r0, b.c1) Then
                 table_code = table_code & frame_print(name)
             Else
                 table_code = table_code & name & " = " & name & ".set_index(" & name & ".columns[0]).iloc[:, 0]" & vbLf & series_print(name)
@@ -560,15 +687,17 @@ End Function
 
 ' "Day 1", "Day 2", "Day 3" are days; without a word they share, the keys are what otherwise says.
 Private Function shared_word(ByVal i As Long, ByVal otherwise As String) As String
-    Dim parts() As Long, n As Long, k As Long, keys() As String, word As String
+    Dim parts() As Long, n As Long, k As Long, p As Long, keys() As String, word As String
     shared_word = otherwise
     Call list_parts(i, parts, n)
     Call put_in_reading_order(parts, n)
     Call part_keys(parts, n, keys)
-    For k = 1 To n
-        If Not keys(k) Like "[A-Za-z]* *#*" Then Exit Function
-        If k = 1 Then word = Left$(keys(k), InStr(keys(k), " ") - 1)
-        If Left$(keys(k), InStr(keys(k), " ") - 1) <> word Or Not Mid$(keys(k), Len(word) + 2) Like "#*" Then Exit Function
+    For k = 1 To n                              ' "Area 1" and "Area1" are both an area
+        p = 1
+        Do While p <= Len(keys(k)) And Not Mid$(keys(k), p, 1) Like "#": p = p + 1: Loop
+        If p < 2 Or p > Len(keys(k)) Then Exit Function
+        If k = 1 Then word = RTrim$(Left$(keys(k), p - 1))
+        If RTrim$(Left$(keys(k), p - 1)) <> word Then Exit Function
     Next k
     word = LCase$(word)
     If Len(word) >= 3 And Not word Like "*[!a-z]*" And word <> otherwise And word <> "sheet" Then shared_word = word
@@ -603,7 +732,7 @@ Public Sub write_setup_code(ByVal target As Range)
                     End If
                     code = code & more
                     n = n + 1
-                    If turn = 1 Then blocks(i).loaded_in = cell.Worksheet.name & "!" & cell.Address(False, False)
+                    blocks(i).loaded_in = cell.Worksheet.name & "!" & cell.Address(False, False)
                 End If
             Next turn
         End If
@@ -623,7 +752,7 @@ Public Function inline_code(ByVal level As Long) As String
     Dim k As Long
     For k = 1 To order_count
         If blocks(order(k)).level = level And is_loaded(blocks(order(k))) Then
-            inline_code = inline_code & load_code(order(k)) & vbLf
+            If Len(load_code(order(k))) > 0 Then inline_code = inline_code & load_code(order(k)) & vbLf
             If Len(fill_code(order(k))) > 0 Then inline_code = inline_code & fill_code(order(k)) & vbLf
             blocks(order(k)).loaded_in = level_sheet_name(level) & "!" & level_cell(level)
         End If
@@ -716,8 +845,12 @@ Private Function details(ByVal i As Long) As String
             If .head_col > 0 Then text = text & ", row labels in " & address_of(.area.r0, .head_col, .area.r1, .head_col)
             If .labels > 0 Then text = text & ", row labels in " & address_of(.area.r0 + 1, .area.c0, .area.r1, .area.c0)
         End If
-        If Len(.fill_name) > 0 Then text = text & "; its fills are loaded as " & .fill_name
-        If .copied > 0 Then text = text & "; from the " & IIf(.copied = VALUES_COPY, "values", "fills") & " copy of the sheet"
+        If Len(.fill_name) > 0 Then
+            text = text & IIf(.no_values, "; no cell holds a value, so only its fills are loaded, as ", "; its fills are loaded as ") & .fill_name & _
+                   ", from the fills copy of the sheet"
+        ElseIf .copied > 0 Then
+            text = text & "; from the fills copy of the sheet"
+        End If
         If Len(.colours) > 0 Then text = text & "; " & .colours
         If Len(.note) > 0 Then text = text & "; " & .note
         If Len(.unsure) > 0 And .unsure <> .note Then text = text & "; " & .unsure

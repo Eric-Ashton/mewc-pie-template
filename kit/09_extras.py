@@ -8,16 +8,22 @@ def xflat(*things):
     """Every value in any mix of tables, ranges, maps, lists and single values, as one flat list with the blanks left out."""
     flat = []
     for thing in things:
+        if isinstance(thing, dict):
+            thing = list(thing.values())
         if isinstance(thing, XMap):
             thing = thing.a
         if isinstance(thing, (pd.DataFrame, pd.Series, np.ndarray)):
             thing = np.asarray(thing, dtype=object).ravel().tolist()
         if isinstance(thing, (list, tuple, set)):
             for item in thing:
-                flat += xflat(item) if isinstance(item, (list, tuple, set, np.ndarray, pd.DataFrame, pd.Series, XMap)) else [] if xblank(item) else [item]
+                flat += xflat(item) if isinstance(item, (list, tuple, set, dict, np.ndarray, pd.DataFrame, pd.Series, XMap)) else [] if xblank(item) else [item]
         elif not xblank(thing):
             flat.append(thing)
     return flat
+
+def xcounts(*things):
+    """Each distinct value in any mix of maps, tables and lists, or a dict of them, with how often it occurs, most common first."""
+    return Counter(xflat(*things)).most_common()
 
 def xmoves(route):
     """A route in any spelling as a flat list of single steps: "↑↑→", "U2 R3", "3 ↑ 2 →", "N,E,E", ["NE3", "S"]."""
@@ -75,6 +81,7 @@ XAd.walk = _steps
 
 """XKNIGHT, XHEX   move sets for .costs(ways=...)
 def xflat(*things):
+def xcounts(*things):   gives [(value, count), ...]
 def xmoves(route):
 def xgrid(text, rows=";", cols=","):
 def xtour(stops, dist, start=None, end=None):   gives (length, order)

@@ -26,7 +26,7 @@ The kit has three kinds of names. Which kind a name is tells you how to use it.
 
 | Kind | Spelled | How you use it | Names |
 |---|---|---|---|
-| Function | `xname` | On its own: `xdist("C3", "F5")` | `xround` `xdir` `xarrow` `xcol` `xdist` `xhit` `xpath` `xchars` `xnums` `xroman` `xdie` `xapprox` `xblank` `xflat` `xmoves` `xgrid` `xtour` `xrun` `xdebug` |
+| Function | `xname` | On its own: `xdist("C3", "F5")` | `xround` `xdir` `xarrow` `xcol` `xdist` `xhit` `xpath` `xchars` `xnums` `xroman` `xdie` `xapprox` `xblank` `xflat` `xcounts` `xmoves` `xgrid` `xtour` `xrun` `xdebug` |
 | Class | `XName` | You make an object once, then call its methods after a dot: `maze = XMap(...)`, then `maze.find("#")` | `XAd` `XRng` `XMap` `XCosts` |
 | Ready-made value | `XNAME` | You read it, or set it | `XARROWS` `X4` `X8` `XWORDS` `XALT` `XSEEN` `XKNIGHT` `XHEX` `XBUDGET` `XBEGAN` `XDEPTH` `XPRINTS` |
 
@@ -204,7 +204,10 @@ box.go("→", 2)              # → D4:E5
 box.grow(down=1, right=1)   # → B4:D6
 box.cells()                 # → [B4, C4, B5, C5]
 XRng("C5", "B4")            # → B4:C5
+XRng("C3"), XRng(XAd("C3")), XRng((3, 3))      # → (C3:C3, C3:C3, C3:C3)
 ```
+
+One address makes a range of one cell, in any of the three spellings an address has. So a method that wants a range also takes the address you already hold: `maze[XRng(spot)]` is a map of that one cell.
 
 ## Maps
 
@@ -229,7 +232,10 @@ maze.shape                  # → (3, 4)
 maze.find("#")              # → [E3, E4]
 maze.find(lambda value: value in "SE")      # → [C3, F5]
 maze.cells()[:3]            # → [(C3, 'S'), (D3, '.'), (E3, '#')]
+maze.counts()               # → [('.', 8), ('#', 2), ('S', 1), ('E', 1)]
 ```
+
+`.counts()` is the first thing to look at in a new map: each value that stands in it with the number of cells that hold it, most common first, blanks left out. Text keeps its quotes, so you see whether a cell holds the number `1` or the text `'1'`. Setup prints this list under a map that has 12 different values or fewer.
 
 A cell off the map reads as `None`, so you rarely have to test for the edge. Writing works the same way, and a range gives a smaller map that keeps its addresses:
 
@@ -253,6 +259,7 @@ board.a[2].tolist()         # → ['~', '~', '.', 'E']
 | `.copy()` | A separate map |
 | `.cells()` | `(address, value)` for every cell that is not blank, row by row |
 | `.table(blanks=False, **layers)` | A DataFrame with one row per cell that is not blank. See [A map as a table](#a-map-as-a-table) |
+| `.counts()` | `(value, count)` for each different value, most common first, blanks left out |
 | `.find(what)` | The addresses whose value equals `what`, or passes the test `what(value)` |
 | `.box(range)` | The part of a range that lies on the map. `maze["D3:E4"]` uses it |
 
@@ -328,6 +335,33 @@ float(small.num().sum())            # → 10.0
 ```python
 xhit("#~", "#"), xhit(["Water", "Rock"], "Water"), xhit(lambda value: value > 3, 5)     # → (True, True, True)
 ```
+
+### What Setup loads with a map
+
+Setup writes up to three names for a map on a sheet named Yard:
+
+| Name | What it holds |
+|---|---|
+| `yard` | The cell values, as text and numbers. Colours are never mixed into it |
+| `yard_fill` | A second map of the same cells with what each fill means: the word the case's legend gives it, or its hex code such as `#A9D08E` when no legend names it. It is there only when the fills say something the values do not. A map in which no cell holds a value is loaded only as `yard_fill` |
+| `yard_legend` | The table that explains the map, when there is one: the colour key, or a table on the map's sheet whose keys stand in the map. A second one is `yard_legend_2` |
+
+The two maps share their addresses, so `yard_fill["C5"]` is the colour of the cell whose value is `yard["C5"]`, and `yard.table(colour=yard_fill)` puts both in one row.
+
+A set of sheets with the same map on each is one dictionary, keyed by sheet name and named after what the sheets are called: `areas["Area 3"]["C5"]`, with `areas_fill` beside it. `xcounts(areas)` counts across all of them.
+
+Under a map that holds 12 different values or fewer, the setup cell also prints the `Values:` line, which is `yard.counts()`.
+
+**Symbols with a hidden character.** Some emoji are stored as two characters: the symbol and U+FE0F, which only tells the screen to draw it in colour. A snowflake typed on the keyboard has no such character, so it does not equal the one in the map. Setup prints a note under a map that holds such symbols. Copy the symbol from the sheet, or take the character off before comparing:
+
+```python
+lake = XMap([["\u2744\ufe0f", "\u26c4"]], "A1")
+len(lake["A1"])                             # → 2
+lake["A1"] == "\u2744"                      # → False
+lake["A1"].replace("\ufe0f", "") == "\u2744"       # → True
+```
+
+Setup leaves the character in the map on purpose: the same symbols often stand in a level's inputs and in the legend, which `xl()` reads as they are, and all of them still match each other.
 
 ## Routes and regions on a map
 
@@ -473,6 +507,8 @@ With `keys` alone, a list gives the position (counted from 0), and a dictionary 
 ```python
 xblank(None), xblank(""), xblank(float("nan")), xblank(0)      # → (True, True, True, False)
 xflat([1, [2, None]], "a", maze["C3:D3"])                       # → [1, 2, 'a', 'S', '.']
+xcounts(["a", "b", "a"], maze["E3:F5"])                         # → [('.', 3), ('a', 2), ('#', 2), ('b', 1), ('E', 1)]
+xcounts({"one": maze, "two": maze})[:2]                         # → [('.', 16), ('#', 4)]
 xmoves("U2 R3")             # → [(-1, 0), (-1, 0), (0, 1), (0, 1), (0, 1)]
 xmoves("3 ↑ 2 →") == xmoves("↑↑↑→→") == xmoves(["N3", "E", "E"])     # → True
 xgrid("1,2;3,4").a.tolist()         # → [[1, 2], [3, 4]]
@@ -480,7 +516,8 @@ xgrid("a,b,c,d").a.tolist()         # → [['a', 'b'], ['c', 'd']]
 ```
 
 - `xblank(value)` is true for `None`, an empty text and NaN.
-- `xflat(*things)` takes any mix of tables, ranges, maps, lists and single values and gives one flat list without the blanks.
+- `xflat(*things)` takes any mix of tables, ranges, maps, lists and single values and gives one flat list without the blanks. A dictionary counts as its values, so the maps of a set of sheets go in as they are.
+- `xcounts(*things)` takes the same things and counts them: `(value, count)` for each different value, most common first. `maze.counts()` is `xcounts(maze)`, and `xcounts(areas)` counts across all the maps of a dictionary.
 - `xmoves(route)` reads a route in any spelling as a list of single steps. `XAd.walk` and `XMap.walk` use it.
 - `xgrid(text, rows=";", cols=",")` makes a map from one text. With no row mark, the cells fill a square. Numbers become numbers.
 - `XKNIGHT` and `XHEX` are sets of steps for `.costs(ways=...)`: the eight knight moves, and the six neighbours on a hex grid drawn with every other cell.
